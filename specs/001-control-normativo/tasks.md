@@ -33,7 +33,7 @@
 ## Fase 1: Fundaciones (3–4 días)
 
 - [ ] T009 Crear monorepo privado Python con la estructura de `plan.md` §5, incluyendo `AGENTS.md`, `CLAUDE.md` y (si aplica) `GEMINI.md` — raíz
-- [ ] T010 [P] Inicializar el paquete `normativo` (núcleo) con `uv`, `pytest`, `mypy` y `ruff`; sin dependencia de Reflex — `normativo/`, `pyproject.toml` (principio XI)
+- [x] T010 [P] Inicializar el paquete `normativo` (núcleo) con `uv`, `pytest`, `mypy` y `ruff`; sin dependencia de Reflex — `normativo/`, `pyproject.toml` (principio XI)
 - [ ] T011 [P] Inicializar la app Reflex `normativo_web` con `rxconfig.py`, importando el núcleo — `normativo_web/`
 - [ ] T012 Migración 001: enums (`pestana_flujo`, `etapa_ia`, `tipo_producto`, etc.) y tablas según `data-model.md` (incluye `proyectos_ley` con `estado_revision`, `analisis_ia` por etapa, `comentarios` y `boletines`) — `supabase/migrations/001_modelo.sql`
 - [ ] T013 Migración 002: restricciones (`CHECK` de exclusividad mutua y de highlights por etapa), índices, índice único parcial de corrida `en_curso` solo para scraping (`cron_programado`, `manual_boton`) y vistas de las 6 pestañas — `supabase/migrations/002_vistas.sql`
