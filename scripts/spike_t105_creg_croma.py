@@ -23,7 +23,7 @@ from normativo.config import cargar_configuracion
 CROMA_BASE_URL = "https://api.croma.run"
 USER_AGENT = "ControlNormativoViable/0.1 (+https://viableconsultores.com; spike-t105)"
 
-CREG_RESPALDO_URLS: tuple[tuple[str, str], ...] = (
+CREG_ALEJANDRIA_URLS: tuple[tuple[str, str], ...] = (
     (
         "Resoluciones cronológicas",
         "https://gestornormativo.creg.gov.co/gestor/entorno/resoluciones_por_orden_cronologico.html",
@@ -36,6 +36,19 @@ CREG_RESPALDO_URLS: tuple[tuple[str, str], ...] = (
         "Circulares cronológicas",
         "https://gestornormativo.creg.gov.co/gestor/entorno/circulares_por_orden_cronologico.html",
     ),
+)
+
+CREG_CIRCULARES_PORTAL_URL = (
+    "Circulares CREG portal (loader.php)",
+    "https://creg.gov.co/loader.php?lServicio=Documentos&lFuncion=infoCategoriaConsumo&tipo=CI",
+)
+
+ALEJANDRIA_MENU_EXCLUIR = (
+    "index.htm",
+    "resoluciones_por_orden_cronologico.html",
+    "proyectos_resolucion_por_orden_cronologico.html",
+    "circulares_por_orden_cronologico.html",
+    "circulares.html",
 )
 
 CIRCULARES_OBJETIVO_C22 = set(range(363, 374))
@@ -113,11 +126,16 @@ def post_croma(
         return None
 
     try:
-        data: dict[str, Any] = resp.json()
+        raw: Any = resp.json()
     except ValueError as exc:
         print(f"  [ERROR JSON] Respuesta no válida en {path}: {exc}")
         return None
-    return data
+    if isinstance(raw, dict) and isinstance(raw.get("data"), dict):
+        return dict(raw["data"])
+    if isinstance(raw, dict):
+        return raw
+    print(f"  [ERROR JSON] Estructura inesperada en {path}: {type(raw).__name__}")
+    return None
 
 
 def _extraer_numero_entero(numero_str: Any) -> int | None:
@@ -155,6 +173,7 @@ def ejecutar_spike_croma_creg(
         estado,
         "CREG circulares 2026",
     )
+    resultados_circ: list[dict[str, Any]] = []
     if circulares:
         resultados_circ = list(circulares.get("results") or [])
         print(
@@ -215,7 +234,7 @@ def ejecutar_spike_croma_creg(
         _imprimir_lista_actos("5 proyectos (draft_resolution) 2026", resultados_proy, 5)
 
     candidato_id: str | None = None
-    for lista in (resultados_gen, resultados_part, resultados_proy):
+    for lista in (resultados_gen, resultados_part, resultados_proy, resultados_circ):
         if lista and lista[0].get("id"):
             candidato_id = str(lista[0]["id"])
             break
@@ -286,16 +305,60 @@ def ejecutar_spike_croma_imprenta(
         estado,
         "Imprenta diarios-search/v1",
     )
-    if not resp:
+    if resp:
+        resultados = list(resp.get("results") or [])
+        print(f"  Claves de payload (data): {sorted(resp.keys())}")
+        print(
+            f"  as_of={resp.get('as_of')} | total={resp.get('total')} | recibidos={len(resultados)}"
+        )
+        if resultados:
+            primero = resultados[0]
+            print(f"  Claves en results[0]: {sorted(primero.keys())}")
+            print(f"  Primer ítem real results[0]: {primero}")
+
+    print("\n--- Prueba Gaceta del Congreso (/co/imprenta/gaceta-documents-search/v1) ---")
+    gaceta = post_croma(
+        client,
+        "/co/imprenta/gaceta-documents-search/v1",
+        {"query": "energía eléctrica", "published_from": "2026-01-01", "per_page": 3},
+        estado,
+        "Imprenta gaceta-documents-search/v1",
+    )
+    if not gaceta:
         return
 
-    resultados = list(resp.get("results") or [])
-    print(f"  Claves raíz de respuesta: {sorted(resp.keys())}")
-    print(f"  as_of={resp.get('as_of')} | total={resp.get('total')} | recibidos={len(resultados)}")
-    if resultados:
-        primero = resultados[0]
-        print(f"  Claves en results[0]: {sorted(primero.keys())}")
-        print(f"  Ejemplo results[0]: {primero}")
+    resultados_gaceta = list(gaceta.get("results") or [])
+    print(f"  Claves de payload (data): {sorted(gaceta.keys())}")
+    print(
+        f"  as_of={gaceta.get('as_of')} | total={gaceta.get('total')} | "
+        f"recibidos={len(resultados_gaceta)}"
+    )
+    if resultados_gaceta:
+        print(f"  Claves en results[0]: {sorted(resultados_gaceta[0].keys())}")
+        for idx, item in enumerate(resultados_gaceta[:3], start=1):
+            titulo_doc = str(item.get("title") or "").strip().replace("\n", " ")
+            if len(titulo_doc) > 95:
+                titulo_doc = f"{titulo_doc[:92]}..."
+            print(
+                f"    {idx}. id={item.get('id')} | chamber={item.get('chamber')} | "
+                f"kind={item.get('kind')} | "
+                f"bill={item.get('bill_number')}/{item.get('bill_year')} | "
+                f"published={item.get('published_at')} | {titulo_doc}"
+            )
+
+
+def _es_enlace_alejandria_valido(href: str) -> bool:
+    href_lower = href.lower()
+    if not href_lower or href_lower.startswith("#") or href_lower.startswith("javascript:"):
+        return False
+    if any(excluido in href_lower for excluido in ALEJANDRIA_MENU_EXCLUIR):
+        return False
+    return "2026" in href_lower or ".htm" in href_lower
+
+
+def _extraer_texto_anchor(anchor: Any) -> str:
+    texto = " ".join(t.strip() for t in anchor.css("::text").getall() if t.strip())
+    return texto or "(sin texto)"
 
 
 def ejecutar_spike_scrapling_creg() -> None:
@@ -304,7 +367,7 @@ def ejecutar_spike_scrapling_creg() -> None:
     print("PARTE C: Scrapling — Respaldo CREG HTML (Fetcher simple)")
     print("============================================================")
 
-    for idx, (nombre, url) in enumerate(CREG_RESPALDO_URLS):
+    for idx, (nombre, url) in enumerate(CREG_ALEJANDRIA_URLS):
         if idx > 0:
             time.sleep(1.0)
         print(f"\n--- {nombre}: {url} ---")
@@ -322,18 +385,78 @@ def ejecutar_spike_scrapling_creg() -> None:
 
         print(f"  HTTP status: {page.status}")
         enlaces: list[tuple[str, str]] = []
+        vistos: set[str] = set()
         for anchor in page.css("a"):
             href = (anchor.attrib.get("href") or "").strip()
-            if not href or href.startswith("#") or href.lower().startswith("javascript:"):
+            if not _es_enlace_alejandria_valido(href):
                 continue
-            texto = " ".join(t.strip() for t in anchor.css("::text").getall() if t.strip())
-            enlaces.append((texto or "(sin texto)", urljoin(url, href)))
+            destino = urljoin(url, href)
+            if destino in vistos:
+                continue
+            vistos.add(destino)
+            enlaces.append((_extraer_texto_anchor(anchor), destino))
             if len(enlaces) >= 5:
                 break
 
-        print(f"  Primeros {len(enlaces)} enlaces parseados:")
+        print(f"  Primeros {len(enlaces)} enlaces reales (filtro href 2026/.htm):")
         for n_enlace, (texto, destino) in enumerate(enlaces, start=1):
             print(f"    {n_enlace}. {texto} -> {destino}")
+
+    time.sleep(1.0)
+    nombre_portal, url_portal = CREG_CIRCULARES_PORTAL_URL
+    print(f"\n--- {nombre_portal}: {url_portal} ---")
+    try:
+        portal = Fetcher.get(
+            url_portal,
+            headers={"User-Agent": USER_AGENT},
+            stealthy_headers=False,
+            impersonate=None,
+            timeout=30,
+        )
+    except Exception as exc:  # noqa: BLE001
+        print(f"  [ERROR Scrapling] No se pudo leer {url_portal}: {exc}")
+        return
+
+    print(f"  HTTP status: {portal.status}")
+    enlaces_portal: list[tuple[str, str]] = []
+    vistos_portal: set[str] = set()
+    for anchor in portal.css("a"):
+        href = (anchor.attrib.get("href") or "").strip()
+        if not href or href.startswith("#") or href.lower().startswith("javascript:"):
+            continue
+        texto = _extraer_texto_anchor(anchor)
+        combinado = f"{texto} {href}".lower()
+        if not any(
+            clave in combinado
+            for clave in ("circular", ".pdf", "id=", "documento", "descarga", "2026")
+        ):
+            continue
+        destino = urljoin(url_portal, href)
+        if destino in vistos_portal:
+            continue
+        vistos_portal.add(destino)
+        enlaces_portal.append((texto, destino))
+        if len(enlaces_portal) >= 5:
+            break
+
+    if enlaces_portal:
+        print(f"  Primeros {len(enlaces_portal)} enlaces de circulares:")
+        for n_enlace, (texto, destino) in enumerate(enlaces_portal, start=1):
+            print(f"    {n_enlace}. {texto} -> {destino}")
+        return
+
+    textos_circulares: list[str] = []
+    for nodo in portal.css("tr, li, p, div"):
+        texto = " ".join(t.strip() for t in nodo.css("::text").getall() if t.strip())
+        if "circular" in texto.lower() and 15 <= len(texto) <= 240:
+            if texto not in textos_circulares:
+                textos_circulares.append(texto)
+            if len(textos_circulares) >= 5:
+                break
+
+    print(f"  Primeros {len(textos_circulares)} textos de circulares:")
+    for n_texto, texto in enumerate(textos_circulares, start=1):
+        print(f"    {n_texto}. {texto}")
 
 
 def parsear_argumentos() -> argparse.Namespace:

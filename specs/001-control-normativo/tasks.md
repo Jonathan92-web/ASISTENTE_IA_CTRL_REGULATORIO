@@ -35,15 +35,15 @@
 - [x] T009 Crear monorepo privado Python con la estructura de `plan.md` §5, incluyendo `AGENTS.md`, `DESIGN.md`, `CLAUDE.md` y (si aplica) `GEMINI.md` — raíz
 - [x] T010 [P] Inicializar el paquete `normativo` (núcleo) con `uv`, `pytest`, `mypy` y `ruff`; sin dependencia de Reflex — `normativo/`, `pyproject.toml` (principio XI)
 - [ ] T011 [P] Inicializar la app Reflex `normativo_web` con `rxconfig.py`, importando el núcleo — `normativo_web/`
-- [ ] T012 Migración 001: enums (`pestana_flujo`, `etapa_ia`, `tipo_producto`, `tipo_relacion`, `actividad` con `'varios'`) y tablas según `data-model.md` v6 (incluye `relaciones_normativas`, `corte_mes`, `titulo`, `urls_ubicacion`, `ubicacion_texto`, `fecha_limite_comentarios`, `proyectos_ley` con `estado_revision`/`etapa_orden`, `analisis_ia` por etapa, `comentarios` y `boletines`) — `supabase/migrations/001_modelo.sql`
-- [ ] T013 Migración 002: restricciones (`CHECK` de exclusividad mutua, `evidencia` no vacía en `relaciones_normativas`, `highlights` flexible por etapa), índices, índice único parcial de corrida `en_curso` solo para scraping y vistas (6 pestañas + consulta ejecutiva + *Pendientes de documentar* + Balance Anual) — `supabase/migrations/002_vistas.sql`
-- [ ] T014 Migración 003: políticas RLS por tabla (incluyendo `relaciones_normativas`, `proyectos_ley`, `boletines` y `comentarios`) — `supabase/migrations/003_rls.sql` (NFR-002)
-- [ ] T015 Prueba de RLS: usuario sin sesión, inactivo, analista, director y admin — `supabase/tests/` (FR-028)
+- [x] T012 Migración 001: enums (`pestana_flujo`, `etapa_ia`, `tipo_producto`, `tipo_relacion`, `actividad` con `'varios'`) y tablas según `data-model.md` v6 (incluye `relaciones_normativas`, `corte_mes`, `titulo`, `urls_ubicacion`, `ubicacion_texto`, `fecha_limite_comentarios`, `proyectos_ley` con `estado_revision`/`etapa_orden`, `analisis_ia` por etapa, `comentarios` y `boletines`) — `supabase/migrations/001_modelo.sql`
+- [x] T013 Migración 002: restricciones (`CHECK` de exclusividad mutua, `evidencia` no vacía en `relaciones_normativas`, `highlights` flexible por etapa), índices, índice único parcial de corrida `en_curso` solo para scraping y vistas (6 pestañas + consulta ejecutiva + *Pendientes de documentar* + Balance Anual) — `supabase/migrations/002_vistas.sql`
+- [x] T014 Migración 003: políticas RLS por tabla (incluyendo `relaciones_normativas`, `proyectos_ley`, `boletines` y `comentarios`) — `supabase/migrations/003_rls.sql` (NFR-002)
+- [x] T015 Prueba de RLS: usuario sin sesión, inactivo, analista, director y admin — `supabase/tests/` (FR-028)
 - [ ] T016 Auth con Supabase integrado al estado de Reflex: login, sesión por usuario (JWT), roles (analista, director, admin) e iniciales — `normativo_web/estado/sesion.py` (FR-028, FR-029, D11)
 - [ ] T017 [P] CI: `ruff`, `mypy` y `pytest` — `.github/workflows/ci.yml`
 - [ ] T018 [P] Bocetos de lista con 6 vistas, revisión, cargar y exportar — `specs/001-control-normativo/wireframes/`
-- [ ] T019 Cargar en `fuentes` las 17 rutas del cliente más Imprenta Nacional (Croma API), dejando activas para el MVP únicamente las rutas de **CREG** e **Imprenta Nacional** (`activa = true`) y el resto en `activa = false` hasta su activación una por una en Fase 5 — `supabase/seed.sql`
-- [ ] T075 Crear los buckets privados `documentos-subidos` y `productos-generados` con sus políticas de acceso — `supabase/migrations/004_storage.sql` (FR-021, NFR-004)
+- [x] T019 Cargar en `fuentes` las 17 rutas del cliente más Imprenta Nacional (Croma API), dejando activas para el MVP únicamente las rutas de **CREG** e **Imprenta Nacional** (`activa = true`) y el resto en `activa = false` hasta su activación una por una en Fase 5 — `supabase/seed.sql`
+- [x] T075 Crear los buckets privados `documentos-subidos` y `productos-generados` con sus políticas de acceso — `supabase/migrations/004_storage.sql` (FR-021, NFR-004)
 
 **Gate 1:** migraciones aplican en limpio; login e invitación funcionan desde Reflex; pruebas de RLS en verde; CI pasa `ruff`, `mypy` y `pytest`.
 
