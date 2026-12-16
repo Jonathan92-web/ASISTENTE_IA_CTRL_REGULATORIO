@@ -1,0 +1,21 @@
+{
+  "data": {
+    "as_of": "2026-12-15T12:00:00Z",
+    "total": 1,
+    "results": [
+      {
+        "id": "creg:draft_resolution:701_064_2026",
+        "kind": "draft_resolution",
+        "number": "701 064",
+        "year": 2026,
+        "series": "701",
+        "title": "Por la cual se somete a consulta pública la actualización de las reglas de despacho económico en el Mercado de Energía Mayorista",
+        "issued_at": "2026-12-08",
+        "published_at": "2026-12-09",
+        "gazette_date": null,
+        "comments_until": "2026-12-23",
+        "official_url": "https://gestornormativo.creg.gov.co/gestor/entorno/docs/resolucion_creg_0701_064_2026.htm"
+      }
+    ]
+  }
+}

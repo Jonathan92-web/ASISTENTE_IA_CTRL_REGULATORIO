@@ -264,16 +264,16 @@ VALUES
   ),
   (
     '00000000-0000-4000-8000-000000000018',
-    'Imprenta Nacional',
-    'Imprenta Nacional — Diario Oficial (Croma API)',
-    'https://api.croma.run/co/imprenta/diarios-search/v1',
+    'Congreso',
+    'Congreso — Gaceta del Congreso (Croma API)',
+    'https://api.croma.run/co/imprenta/gaceta-documents-search/v1',
     '{}'::text[],
-    'imprenta_nacional',
-    'definitivo',
+    'congreso_gaceta',
+    'proyecto',
     'api',
     false,
     'baja',
     true,
-    'Diario Oficial via Croma API (1 credito/solicitud en Dataset) con filtro sectorial energetico (CREG, MME, UPME, SSPD, leyes y decretos).'
+    'Gaceta del Congreso via Croma API Dataset (/co/imprenta/gaceta-documents-search/v1, 1 credito/solicitud) con filtro energetico para proyectos_ley y ponencias (US10). Diario Oficial queda en carga manual tras T105.'
   )
 ON CONFLICT (id) DO NOTHING;

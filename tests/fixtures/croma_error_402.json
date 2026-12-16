@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "insufficient_credits",
+    "message": "Monthly credit quota exhausted for this API key."
+  }
+}

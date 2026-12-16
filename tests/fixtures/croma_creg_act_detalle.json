@@ -1,0 +1,51 @@
+{
+  "data": {
+    "found": true,
+    "as_of": "2026-12-15T12:00:00Z",
+    "act": {
+      "id": "creg:resolution:101_147_2026",
+      "kind": "resolution",
+      "number": "101 147",
+      "year": 2026,
+      "series": "101",
+      "title": "Por la cual se modifica la metodología de remuneración de la actividad de distribución de energía eléctrica en el SIN",
+      "issued_at": "2026-12-01",
+      "published_at": "2026-12-10",
+      "gazette_date": "2026-12-10",
+      "official_url": "https://gestornormativo.creg.gov.co/gestor/entorno/docs/resolucion_creg_0101_147_2026.htm",
+      "text_status": "complete",
+      "content": {
+        "text": "LA COMISIÓN DE REGULACIÓN DE ENERGÍA Y GAS\n\nEn ejercicio de sus atribuciones constitucionales y legales, en especial las conferidas por las Leyes 142 y 143 de 1994...\n\nRESUELVE:\n\nArtículo 1. Modificar el numeral 4.2 del Anexo General de la Resolución CREG 015 de 2018, en relación con los planes de inversión en el Sistema de Distribución Local.",
+        "total_length": 342,
+        "has_more": false
+      },
+      "amendments": [
+        {
+          "type": "modifies",
+          "target": "Resolución CREG 015 de 2018",
+          "target_kind": "resolution",
+          "target_number": "015",
+          "target_year": 2018,
+          "detail": "Numeral 4.2 del Anexo General",
+          "evidence": "Artículo 1. Modificar el numeral 4.2 del Anexo General de la Resolución CREG 015 de 2018, en relación con los planes de inversión en el Sistema de Distribución Local."
+        }
+      ],
+      "documents": [
+        {
+          "name": "Resolución_CREG_101_147_2026.pdf",
+          "format": "pdf",
+          "document_url": "https://cdn.croma.run/creg/101_147_2026/Resoluci%C3%B3n_CREG_101_147_2026.pdf",
+          "source_document_url": "https://gestornormativo.creg.gov.co/gestor/entorno/docs/resolucion_creg_0101_147_2026.pdf",
+          "bytes": 12345
+        },
+        {
+          "name": "Documento_CREG_901_474_2026.pdf",
+          "format": "pdf",
+          "document_url": "https://cdn.croma.run/creg/101_147_2026/Documento_CREG_901_474_2026.pdf",
+          "source_document_url": "https://gestornormativo.creg.gov.co/gestor/entorno/docs/documento_creg_901_474_2026.pdf",
+          "bytes": 54321
+        }
+      ]
+    }
+  }
+}

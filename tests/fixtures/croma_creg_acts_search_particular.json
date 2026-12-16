@@ -1,0 +1,20 @@
+{
+  "data": {
+    "as_of": "2026-12-15T12:00:00Z",
+    "total": 1,
+    "results": [
+      {
+        "id": "creg:particular_resolution:501_212_2026",
+        "kind": "particular_resolution",
+        "number": "501 212",
+        "year": 2026,
+        "series": "501",
+        "title": "Por la cual se resuelve el recurso de reposición interpuesto por ENEL COLOMBIA S.A. E.S.P. contra la Resolución CREG 501 180 de 2026",
+        "issued_at": "2026-11-28",
+        "published_at": "2026-12-04",
+        "gazette_date": "2026-12-04",
+        "official_url": "https://gestornormativo.creg.gov.co/gestor/entorno/docs/resolucion_creg_0501_212_2026.htm"
+      }
+    ]
+  }
+}

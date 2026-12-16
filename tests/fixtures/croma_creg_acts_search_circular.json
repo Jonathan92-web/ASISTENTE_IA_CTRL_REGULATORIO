@@ -1,0 +1,20 @@
+{
+  "data": {
+    "as_of": "2026-12-15T12:00:00Z",
+    "total": 1,
+    "results": [
+      {
+        "id": "creg:circular:373_2026",
+        "kind": "circular",
+        "number": "373",
+        "year": 2026,
+        "series": null,
+        "title": "Ampliación del plazo para comentarios al proyecto de Resolución CREG 701 064 de 2026",
+        "issued_at": "2026-12-12",
+        "published_at": "2026-12-12",
+        "gazette_date": null,
+        "official_url": "https://creg.gov.co/loader.php?lServicio=Documentos&lFuncion=BajarArchivo&ArId=99373"
+      }
+    ]
+  }
+}

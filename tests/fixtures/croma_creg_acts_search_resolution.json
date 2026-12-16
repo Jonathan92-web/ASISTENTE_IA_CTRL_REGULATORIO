@@ -1,0 +1,32 @@
+{
+  "data": {
+    "as_of": "2026-12-15T12:00:00Z",
+    "total": 2,
+    "results": [
+      {
+        "id": "creg:resolution:101_147_2026",
+        "kind": "resolution",
+        "number": "101 147",
+        "year": 2026,
+        "series": "101",
+        "title": "Por la cual se modifica la metodología de remuneración de la actividad de distribución de energía eléctrica en el SIN",
+        "issued_at": "2026-12-01",
+        "published_at": "2026-12-10",
+        "gazette_date": "2026-12-10",
+        "official_url": "https://gestornormativo.creg.gov.co/gestor/entorno/docs/resolucion_creg_0101_147_2026.htm"
+      },
+      {
+        "id": "creg:resolution:102_028_2026",
+        "kind": "resolution",
+        "number": "102 028",
+        "year": 2026,
+        "series": "102",
+        "title": "Por la cual se establecen disposiciones transitorias sobre capacidad de transporte de gas natural",
+        "issued_at": "2026-12-05",
+        "published_at": "2026-12-06",
+        "gazette_date": "2026-12-06",
+        "official_url": "https://gestornormativo.creg.gov.co/gestor/entorno/docs/resolucion_creg_0102_028_2026.htm"
+      }
+    ]
+  }
+}

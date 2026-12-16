@@ -1,0 +1,50 @@
+{
+  "data": {
+    "as_of": "2026-12-15T12:00:00Z",
+    "total": 3,
+    "results": [
+      {
+        "id": "88440",
+        "chamber": "senado",
+        "kind": "ponencia",
+        "bill_number": "33",
+        "bill_year": 2026,
+        "bill_chamber": "senado",
+        "gaceta_id": "senado:03-12-2026:1234",
+        "gaceta_number": "1234",
+        "published_at": "2026-12-03",
+        "title": "Informe de ponencia para primer debate al Proyecto de Ley 33 de 2026 Senado, por medio del cual se promueve el almacenamiento de energía eléctrica y la transición energética",
+        "summary": "Ponencia positiva para primer debate en Comisión Quinta sobre almacenamiento de energía eléctrica a gran escala y redes inteligentes.",
+        "official_url": "https://svrpubindc.imprenta.gov.co/senado/index2.xhtml?ent=Senado&fec=03-12-2026&num=1234"
+      },
+      {
+        "id": "88440",
+        "chamber": "senado",
+        "kind": "ponencia",
+        "bill_number": "33",
+        "bill_year": 2026,
+        "bill_chamber": "senado",
+        "gaceta_id": "senado:03-12-2026:1234",
+        "gaceta_number": "1234",
+        "published_at": "2026-12-03",
+        "title": "Informe de ponencia para primer debate al Proyecto de Ley 33 de 2026 Senado, por medio del cual se promueve el almacenamiento de energía eléctrica y la transición energética",
+        "summary": "Registro duplicado devuelto por búsqueda con segunda palabra clave.",
+        "official_url": "https://svrpubindc.imprenta.gov.co/senado/index2.xhtml?ent=Senado&fec=03-12-2026&num=1234"
+      },
+      {
+        "id": "88445",
+        "chamber": "camara",
+        "kind": "proyecto_ley",
+        "bill_number": "112",
+        "bill_year": 2026,
+        "bill_chamber": "camara",
+        "gaceta_id": "camara:04-12-2026:1250",
+        "gaceta_number": "1250",
+        "published_at": "2026-12-04",
+        "title": "Proyecto de Ley 112 de 2026 Cámara, por la cual se modifica el código de tránsito en zonas escolares",
+        "summary": "Disposiciones sobre señalización vial y límites de velocidad en entornos escolares.",
+        "official_url": "https://svrpubindc.imprenta.gov.co/camara/index2.xhtml?ent=Camara&fec=04-12-2026&num=1250"
+      }
+    ]
+  }
+}
