@@ -1,6 +1,6 @@
 # Plan de implementación: Control Normativo Energético
 
-**Feature:** `001-control-normativo` · **Spec:** [spec.md](./spec.md) · **Estado:** Borrador v5.1 · **Fecha:** 2026-12-09
+**Feature:** `001-control-normativo` · **Spec:** [spec.md](./spec.md) · **Estado:** Borrador v6.0 · **Fecha:** 2026-12-15
 > Define **cómo** se construye lo que describe la spec. Evidencia en [research.md](./research.md); esquema en [data-model.md](./data-model.md); trabajo en [tasks.md](./tasks.md).
 
 ## 1. Contexto técnico
@@ -8,7 +8,7 @@
 | Aspecto | Decisión |
 |---|---|
 | Lenguaje y gestor | Python 3.11+ con `uv`, un solo monorepo |
-| Interfaz | Reflex: componentes Python compilados a una SPA React; el estado vive en el servidor y se sincroniza por WebSockets |
+| Interfaz y diseño visual | Reflex (componentes Python compilados a SPA React, estado en servidor por WebSockets). **Sistema visual definido exclusivamente en `DESIGN.md`** (en la raíz del repositorio); NO adopta la paleta ni tipografía del prototipo estático anterior en Netlify |
 | Datos, auth y archivos | Supabase: Postgres, Auth y Storage (`supabase-py`), dos buckets privados (`documentos-subidos` y `productos-generados`) |
 | Fuentes y scraping | **Croma API** (REST síncrono sobre endpoints de *Dataset*, 1 crédito/solicitud, plan Free de 1.500 créditos/mes dedicado al pipeline) como fuente primaria para **CREG** (y opcionalmente Imprenta Nacional / Diario Oficial según T105), con respaldo en Scrapling (`creg.py`). **Scrapling** (`Fetcher` simple por defecto; `DynamicFetcher` solo en `requiere_actions = true`, exclusivamente en GitHub Actions; `auto_save`) para el resto de las fuentes. Detalle en `research.md` §1–§2 |
 | IA | SDK oficial `google-genai` sobre Gemini detrás de una interfaz propia (`normativo/ia/cliente.py`), con adaptador opcional para `google-antigravity`; salida estructurada con Pydantic v2; PDF enviado de forma nativa; `python-docx` para Word; cortacircuitos mensual de gasto |
@@ -25,7 +25,7 @@
 
 | Principio | Cómo lo cumple este plan |
 |---|---|
-| I. IA propone, persona decide | Solo `aprobado` es exportable (tanto en `registros` como en `proyectos_ley`); la IA escribe en `analisis_ia` y borradores, nunca en registros aprobados |
+| I. IA propone, persona decide | Solo `aprobado` es visible en consulta ejecutiva y exportable; la IA escribe en `analisis_ia`, relaciones `detectada_auto` y borradores, nunca en registros aprobados ni inventa relaciones sin evidencia textual |
 | II. Recall primero | Triage de tres salidas; `dudoso` y `relevancia = ninguna` van a `pendiente_revision`; descartados con motivo y botón restaurar |
 | III. Fidelidad a la metodología | Enums tomados de las listas desplegables del Excel de octubre (`Hoja5`) y prompts derivados de la guía; si difieren, manda la práctica del Excel |
 | IV. Trazabilidad | `analisis_ia` inmutable y versionado **por etapa** (`triage`, `analisis`, `redaccion`) con modelo, prompt, tokens y costo; `registro_ediciones` para registros y proyectos de ley |
@@ -95,6 +95,8 @@ nuevo ──► descartado ──(restaurar)──► pendiente_revision
 | D17 | Pistas por fuente (`pistas.py`) usadas antes del LLM | Las fuentes ya clasifican parte de sus documentos (serie CREG, área UPME, sector MME, comisión Congreso): menos costo y menos errores | Clasificarlo todo con el LLM |
 | D18 | UPME: un solo scraper para la Biblioteca Jurídica, con deduplicación entre secciones y anexos agrupados | Las dos direcciones del cliente son secciones del mismo listado de 2.220 ítems | Un scraper por dirección |
 | D19 | De compilaciones editoriales de terceros (Secretaría del Senado) solo se guardan metadatos y enlace | La página reserva derechos sobre sus notas de vigencia y concordancias | Copiar el texto compilado |
+| D21 | **Opción A — Plataforma unificada en Reflex + Supabase (reemplaza Excel y Netlify)** | Evoluciona el flujo actual del cliente (Excel + HTML estático reemplazado cada mes en Netlify) hacia una sola aplicación viva con captura IA, revisión humana, consulta ejecutiva, trazabilidad, tablero legislativo y cortes acumulativos para el Balance Normativo Anual 2027, siguiendo el sistema visual propio de `DESIGN.md` | Mantener Netlify como sitio estático paralelo alimentado por exportación manual de `index.html` (Opción B) |
+| D22 | **Motor de trazabilidad normativa con evidencia obligatoria (`pipeline/trazabilidad.py`)** | Combina tres fuentes verificables en `relaciones_normativas`: (1) `amendments[]` de Croma API para CREG, (2) extracción estructurada de Gemini con cita literal (`evidencia`) y (3) detector determinista regex sobre `Objeto`/`Highlights`. Todo entra como `detectada_auto = true`, `revisada = false` y se valida en la revisión | Inferir relaciones sin cita textual o depender de carga manual en Excel |
 | D20 | **Croma API (REST, Dataset) como fuente primaria para CREG** (`sources/creg_croma.py`), con `sources/creg.py` (Scrapling) como respaldo ante `402` o cambio de plan; evaluar Imprenta Nacional (Diario Oficial) en T105. Cuenta Free dedicada al pipeline (1.500 créditos/mes, 1 crédito por solicitud Dataset, $0 USD/mes). No usar servidor MCP ni trabajos asíncronos en el pipeline | CREG concentró ~56% del volumen real en octubre (19/34 registros). Croma entrega en milisegundos `issued_at`, `published_at`, `gazette_date`, `particular_resolution`, `amendments[]`, `documents[]` y `content.text` (ahorrando tokens de Gemini y mantenimiento HTML) con consumo estimado < 125 créditos/mes (~8% del plan Free) y sin facturación sorpresa (responde `402` al agotar saldo). El MCP queda solo como herramienta opcional fuera de la app para investigación legal en el Paso 5 (en cuenta separada) | Mantener solo scraping HTML de CREG o depender del servidor MCP dentro del pipeline |
 
 ## 5. Estructura del repositorio
@@ -102,6 +104,7 @@ nuevo ──► descartado ──(restaurar)──► pendiente_revision
 ```
 /
 ├─ AGENTS.md                       # reglas para agentes (Antigravity, Claude Code, otros)
+├─ DESIGN.md                       # sistema de diseño visual de la app (única fuente visual)
 ├─ CLAUDE.md                       # importa AGENTS.md
 ├─ GEMINI.md                       # reglas opcionales específicas de Antigravity IDE
 ├─ specs/                          # constitución y especificaciones (001-control-normativo/)
@@ -112,16 +115,16 @@ nuevo ──► descartado ──(restaurar)──► pendiente_revision
 ├─ normativo/                      # NÚCLEO (sin dependencia de Reflex)
 │  ├─ config.py                    # variables de entorno, modelos por rol, tope mensual de gasto
 │  ├─ db.py                        # acceso a Supabase, dedupe, upsert
-│  ├─ sources/                     # base.py, http.py, croma_client.py, creg_croma.py, creg.py (respaldo), sspd.py, mme.py, upme.py, dapre.py, conpes.py, congreso.py, gestor_mercado.py, mads.py
+│  ├─ sources/                     # base.py, http.py, croma_client.py, creg_croma.py, creg.py (respaldo), diario_oficial_croma.py, sspd.py, mme.py, upme.py, dapre.py, conpes.py, congreso.py, gestor_mercado.py, mads.py
 │  ├─ ia/                          # cliente.py (interfaz + google-genai + cortacircuitos), esquemas.py, prompts/
-│  ├─ pipeline/                    # entrada.py, pistas.py, reglas.py, triage.py, analisis.py, calidad.py, registro.py, plazos.py, proyectos_ley.py, respaldo.py, bloqueo.py, runner.py
+│  ├─ pipeline/                    # entrada.py, pistas.py, reglas.py, triage.py, analisis.py, trazabilidad.py, calidad.py, registro.py, plazos.py, proyectos_ley.py, respaldo.py, bloqueo.py, runner.py
 │  ├─ exportes/                    # xlsx.py, docx.py, plantillas/
 │  ├─ importadores/                # excel_historico.py (evaluación y carga inicial)
 │  └─ jobs/                        # cli.py (ingesta, evaluar)
 ├─ normativo_web/                  # APP REFLEX (app_name = "normativo_web")
 │  ├─ normativo_web.py             # punto de entrada de Reflex
 │  ├─ estado/                      # sesion.py, documentos.py, corridas.py, cargas.py, comentarios.py, boletines.py, proyectos_ley.py
-│  └─ paginas/                     # login.py, documentos.py, detalle.py, descartados.py, fuentes.py, cargar.py, exportar.py, boletines.py, proyectos_ley.py, admin.py
+│  └─ paginas/                     # login.py, inicio.py, documentos.py, detalle.py, trazabilidad.py, balance.py, descartados.py, fuentes.py, cargar.py, exportar.py, boletines.py, proyectos_ley.py, admin.py
 ├─ rxconfig.py
 ├─ tests/                          # fixtures/, canary/, test_sources/, test_reglas.py, test_esquemas.py, test_pipeline/, e2e/
 ├─ eval/                           # dataset histórico, harness, métricas, informes/
@@ -139,7 +142,7 @@ nuevo ──► descartado ──(restaurar)──► pendiente_revision
 5. **Entrada para la IA (`entrada.py`):** si la fuente entrega texto limpio completo (p. ej. `content.text` de Croma API para CREG), se envía texto directo más la memoria justificativa o documento base si vienen en `anexos`/`documents[]` (ahorrando tokens de Gemini); en el resto de las fuentes se envía el PDF del acto y anexos en memoria. Para Word cargados, lectura con `python-docx`. Tope de páginas para PDF muy largos. Los PDF capturados no se guardan.
 6. **Pistas y reglas de título (`pistas.py`, `reglas.py`):** patrones deterministas (giros, nombramientos, documentos recurrentes del Gestor/CREG, asuntos fuera de alcance como minería) proponen `excluir` con motivo, apoyados en las pistas de la fuente (D17). Los actos que resuelven la solicitud de una empresa se marcan `acto_particular = true` y van a `actos_particulares`. Nada descarta solo: el LLM confirma o pasa a `dudoso`.
 7. **Triage (rol `triage`, etapa `triage`):** valida cortacircuitos de gasto; salida estructurada `{decision, categoria, motivo, confianza}`; se persiste fila inmutable en `analisis_ia`. Si la confianza es baja, escala al modelo de análisis.
-8. **Análisis (rol `analisis`, etapa `analisis`)** para `relevante` y `dudoso`: valida cortacircuitos; extrae propósito, motivación, Servicio, Actividad, Efecto, normas afectadas, acciones, relevancia, pestaña de destino, Objeto en infinitivo, título del boletín y Highlights (1 a 5 ideas con etiqueta). Se persiste fila inmutable en `analisis_ia`.
+8. **Análisis y trazabilidad (`analisis.py`, `trazabilidad.py`)** para `relevante` y `dudoso`: valida cortacircuitos; extrae propósito, motivación, Servicio, Actividad, Efecto, normas afectadas con cita textual literal (`evidencia`), acciones, relevancia, pestaña de destino, `titulo`, Objeto en infinitivo, título del boletín y Highlights flexibles. Persiste `analisis_ia` (etapa `analisis`) y pre-puebla `relaciones_normativas` (`detectada_auto = true`, combinando `amendments[]` de Croma, salida IA y regex determinista).
 9. **Calidad y registro (`calidad.py`, `registro.py`):** normaliza el número, limpia la URL (`_gl`, `utm_*`), calcula `alerta_desfase_fechas`, detecta duplicados y discrepancias número/URL/título (FR-033) y crea el `registro` pre-diligenciado en `pendiente_revision` (incluso si `relevancia = 'ninguna'`, con aviso visible).
 9b. **Proyectos de ley (`proyectos_ley.py`):** se actualizan por `(numero_camara_norm, numero_senado_norm)`; si cambia el estado legislativo se guarda en `proyecto_ley_historial`, se activa `alerta_cambio_estado = true` y `estado_revision` vuelve a `pendiente_revision`.
 10. **Respaldo de búsqueda (P3, `respaldo.py`):** si una ruta no devuelve un documento esperado, intenta ubicarlo con Google Search grounding y marca `requiere_verificacion_respaldo = true` (FR-032).
@@ -150,17 +153,20 @@ nuevo ──► descartado ──(restaurar)──► pendiente_revision
 | Página | Archivo | Función | Spec |
 |---|---|---|---|
 | Login | `paginas/login.py` | Acceso con Supabase Auth; sesión en el estado de Reflex | FR-028 |
-| Documentos | `paginas/documentos.py` | Vistas Todos, Energía, Gas, Proyectos y Actos Administrativos Particular; filtros, búsqueda, vencimientos (P3) y paginación en servidor | FR-020, US9 |
-| Detalle | `paginas/detalle.py` | Revisión: campos de IA editables (incluidos propósito, motivación, normas afectadas, acto particular), enlace a ubicación, botón "Re-analizar con IA", aprobar, rechazar, devolver, producto final, recálculo en vivo de calidad/fechas y comentarios con menciones | US4, FR-033, FR-035, FR-042 |
+| Inicio (Dashboard) | `paginas/inicio.py` | Tablero ejecutivo: 4 KPIs por módulo y sector, 13 energéticos en 4 grupos con acceso pre-filtrado, pulso diario del corte, distribución por entidad/tipo/actividad/efecto y últimos registros | US12, FR-020 |
+| Consulta y Revisión | `paginas/documentos.py` | Módulos *Inventario normativo*, *Proyectos regulatorios* (con fecha límite), *Actos particulares* y bandeja operativa (con pestañas Excel); filtros persistentes, búsqueda global (`/`), ordenación, ficha lateral sin perder filtros y vencimientos | FR-020, US4, US9 |
+| Detalle / Revisión | `paginas/detalle.py` | Edición completa de campos de IA, gestión y confirmación de `relaciones_normativas` (con cita textual), botón "Re-analizar con IA", aprobar/rechazar/devolver, producto final, recálculo en vivo de calidad/fechas y comentarios | US4, US11, FR-033, FR-035, FR-042, FR-043 |
+| Trazabilidad | `paginas/trazabilidad.py` | Mapa interactivo de relaciones normativas, filtros por tipo y alcance, *Cambios en trámite*, *Pendientes de documentar* y tabla con evidencia textual | US11, FR-043 |
+| Balance Anual | `paginas/balance.py` | Acumulado de cortes por año: actividad mensual por entidad/sector/energético, normas más intervenidas, proyectos convertidos a definitivos y avance legislativo | US12, FR-045 |
+| Proyectos de ley | `paginas/proyectos_ley.py` | Vista doble (tablero Kanban de 5 etapas + tabla), etiqueta `Reciente` (≤ 30 días), historial de estados, edición, re-análisis y aprobación | US10, FR-034 |
 | Descartados | `paginas/descartados.py` | Auditoría de excluidos y botón restaurar | FR-009 |
-| Fuentes | `paginas/fuentes.py` | Salud, última corrida, saldo de créditos de Croma (`X-RateLimit-Remaining`), avisos y botón "ejecutar ahora" con barra de progreso (o disparo externo para rutas JS) | US7, FR-025, FR-027 |
+| Fuentes | `paginas/fuentes.py` | Salud, última corrida, saldo de créditos de Croma (`X-RateLimit-Remaining`), avisos y botón "ejecutar ahora" con barra de progreso | US7, FR-025, FR-027 |
 | Cargar | `paginas/cargar.py` | `rx.upload` de PDF o Word a Storage; carga por URL opcional | US6, FR-021 |
-| Exportar | `paginas/exportar.py` | Selección de mes, vista previa de conteo de aprobados por pestaña y descarga `.xlsx` (7 hojas) | US5, FR-022 |
-| Boletines | `paginas/boletines.py` | Ediciones mensuales de boletín, notas de prensa y artículos: selección de ítems, edición de títulos/texto, metadatos editoriales y descarga `.docx` | US8, FR-023, FR-036 |
-| Proyectos de ley | `paginas/proyectos_ley.py` | Inventario vivo con estado legislativo, historial, edición, re-análisis y aprobación | US10, FR-034 |
+| Exportar | `paginas/exportar.py` | Selección de mes/rango, vista previa de conteo de aprobados por pestaña y descarga `.xlsx` (7 hojas + columnas opcionales de trazabilidad) | US5, FR-022 |
+| Boletines | `paginas/boletines.py` | Ediciones mensuales de boletín, notas de prensa y artículos: selección de ítems, edición y descarga `.docx` | US8, FR-023, FR-036 |
 | Admin | `paginas/admin.py` | Invitar y desactivar usuarios; alta, edición y activación/desactivación de fuentes | FR-005, FR-029 |
 
-Notas de implementación: las tareas largas usan `@rx.event(background=True)` y modifican el estado con `async with self:`. La lógica de negocio no vive en las clases de estado: estas solo llaman al núcleo.
+Notas de implementación: toda la estética, paleta, tipografía y componentes de `normativo_web/` siguen estrictamente `DESIGN.md` (FR-046). Las tareas largas usan `@rx.event(background=True)` y modifican el estado con `async with self:`. La lógica de negocio no vive en las clases de estado: estas solo llaman al núcleo.
 
 ## 8. Seguridad y privacidad
 
@@ -231,19 +237,19 @@ Dentro del límite de 200.000 COP/mes (≈ 4.000 COP por dólar; verificar TRM).
 
 Resumen; el detalle ejecutable está en [tasks.md](./tasks.md). Los rangos de días coinciden exactamente con los encabezados de `tasks.md`.
 
-| Fase | Días estimados | Alcance en v1 (MVP) vs v2 | Resultado |
+| Fase | Días estimados | Alcance en MVP (v1) vs v2 | Resultado |
 |---|---|---|---|
-| 0. Descubrimiento y spikes | 3–4 | **v1** | Matriz de fuentes, alcance cerrado, spikes de IA y de Reflex |
-| 1. Fundaciones | 3–4 | **v1** | Repo, esquema, RLS, Storage, auth, CI |
-| 2. Ingesta CREG y SSPD | 3–4 | **v1** | CREG vía Croma API (más respaldo HTML) y SSPD con Scrapling; bloqueo de corridas |
-| 3. IA: triage y análisis | 6–8 | **v1** | Pipeline con cortacircuitos, pistas e informe de evaluación |
-| 4. Panel en Reflex | 7–10 | **v1** (sin P3 ni US10) / **v2** (US10, comentarios) | Flujo completo de revisión, carga, re-análisis y corrida manual |
-| 5. Fuentes restantes | 8–13 | **v1** (MME foros + UPME HTML; resto manual) / **v2** (JS/Congreso/MADS/Gestor) | Resto de rutas o carga manual asistida |
-| 6. Exportaciones y borradores | 5–6 | **v1** (`.xlsx` + `exportar.py`) / **v2** (boletines/notas/artículos Word) | `.xlsx` de 7 hojas y borradores Word |
+| 0. Descubrimiento y spikes | 3–4 | **v1** | Spikes de Croma API (CREG + Imprenta), Scrapling CREG, IA (`google-genai`) y Reflex |
+| 1. Fundaciones | 3–4 | **v1** | Repo, esquema v6 (`relaciones_normativas`, `corte_mes`), RLS, Storage, auth, CI |
+| 2. Ingesta MVP (CREG + Imprenta Nacional) | 3–4 | **v1** | CREG vía Croma API + respaldo HTML (incluyendo `loader.php?...&tipo=CI`) e Imprenta Nacional vía Croma; bloqueo de corridas |
+| 3. IA, triage, análisis y trazabilidad | 6–8 | **v1** | Pipeline con cortacircuitos, extracción de relaciones con evidencia, pistas y evaluación |
+| 4. Panel unificado en Reflex (`DESIGN.md`) | 9–12 | **v1** (Inicio, Consulta, Revisión, Trazabilidad, Carga, Fuentes) / **v2** (Kanban US10, Balance US12, comentarios) | Reemplazo integral de Excel + Netlify con diseño según `DESIGN.md` |
+| 5. Fuentes restantes (una por una) | 8–13 | **v2 incremental** (SSPD → MME → UPME → Gestor → MADS → CONPES → DAPRE → Congreso) | Resto de rutas agregadas una por una sobre la misma interfaz `Scraper` |
+| 6. Exportaciones y borradores | 5–6 | **v1** (`.xlsx` + `exportar.py`) / **v2** (boletines/notas/artículos Word) | `.xlsx` de 7 hojas (con columnas opcionales de trazabilidad) y borradores Word |
 | 7. QA, piloto y despliegue | 4–5 | **v1** | Aceptación firmada en producción |
 
-- **Alcance completo (v1 + v2):** 39–54 días de trabajo (ahorro de ~1 día en Fase 2 gracias a Croma API para CREG).
-- **Corte recomendado v1 (MVP):** 24–33 días (o menos si el cliente acuerda piloto sobre 4 fuentes HTML prioritarias + carga manual + `.xlsx`), dejando Congreso JS/US10, boletines Word/US8 y todos los P3 para la fase v2.
+- **Alcance completo (v1 + v2):** 41–56 días de trabajo.
+- **Corte vertical MVP (v1 con CREG + Imprenta Nacional + carga manual + consulta/trazabilidad + Excel):** 24–33 días, habilitando despliegue temprano y adición progresiva del resto de URLs una por una en Fase 5.
 
 ## 14. Registro de cambios
 
@@ -253,5 +259,6 @@ Resumen; el detalle ejecutable está en [tasks.md](./tasks.md). Los rangos de d�
 | 2026-11-10 | v2: stack definido (Reflex, Scrapling, Antigravity SDK y Gemini, Reflex Cloud, APScheduler); monolito modular; modelos por configuración; costos y riesgos reescritos |
 | 2026-11-11 | v3: pestaña única de seis valores (D14), proyectos de ley como seguimiento (D15), exportación desde cero (D16), triage que enruta actos particulares, calidad de datos, importador del Excel, páginas de Boletines y Proyectos de ley; fases reestimadas (39–54 días) |
 | 2026-11-23 | v4: rutas del cliente verificadas; cadencia recomendada diaria en días hábiles (D13); D17 pistas por fuente, D18 UPME unificada, D19 derechos de autor; riesgos de JavaScript, circulares de la CREG, ventanas cortas y ruido; fases a 40–55 días |
+| 2026-12-15 | v6.0 (Opción A): añadidas D21 (plataforma unificada que reemplaza Excel + Netlify, diseño regido por `DESIGN.md`) y D22 (trazabilidad normativa con evidencia obligatoria en `pipeline/trazabilidad.py`); añadidas páginas `inicio.py`, `trazabilidad.py`, `balance.py`; Fase 2 enfocada en MVP vertical (CREG + Imprenta Nacional) antes de sumar SSPD y demás URLs una por una en Fase 5 |
 | 2026-12-09 | v5.1: añadida decisión D20 (Croma API REST Dataset en plan Free dedicado para CREG y evaluación de Imprenta Nacional; sin MCP ni async jobs en el pipeline; respaldo `creg.py` ante `402`); actualizados §1–§3, §5–§9 y §11–§13 |
 | 2026-12-09 | v5: D4 cambia a `google-genai` como SDK primario detrás de `ia/cliente.py`; D5 añade cortacircuitos mensual de gasto; D7 elimina APScheduler y acota bloqueo a scraping; D9 corrige `clave_dedupe` para `N/A`; D10 confina Playwright a Actions (`requiere_actions`); D14 separa `pestana_flujo` (5) + `proyectos_ley`; sincronizados §5 y §7 con `tasks.md` (CRUD de fuentes en `admin.py`, añadida `exportar.py`); agregado corte v1/v2 en §13 |

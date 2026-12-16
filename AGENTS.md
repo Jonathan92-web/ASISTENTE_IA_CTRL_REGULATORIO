@@ -1,6 +1,6 @@
 # AGENTS.md — Control Normativo Energético
 
-App web con IA que captura, filtra, analiza y pre-registra normativa del sector energético colombiano (electricidad, gas combustible, hidrógeno y combustibles relacionados) para Viable Consultores. Reemplaza el Excel mensual en SharePoint. Una persona siempre aprueba antes de exportar.
+App web con IA que captura, filtra, analiza y pre-registra normativa del sector energético colombiano (electricidad, gas combustible, hidrógeno y combustibles relacionados) para Viable Consultores. Reemplaza tanto el Excel mensual en SharePoint como el sitio estático de consulta en Netlify con una plataforma dinámica única (consulta ejecutiva + trazabilidad + histórico acumulativo + backoffice con IA). Una persona siempre aprueba antes de publicar en consulta o exportar.
 
 > Este archivo lo leen Google Antigravity IDE (desde la v1.20.3), Claude Code (mediante `CLAUDE.md`) y otras herramientas. Si Antigravity necesita reglas propias, van en `GEMINI.md`, que tiene mayor prioridad.
 
@@ -9,7 +9,7 @@ App web con IA que captura, filtra, analiza y pre-registra normativa del sector 
 Antes de escribir código, en este orden:
 
 1. Lee `specs/constitution.md` (principios no negociables).
-2. Lee `specs/001-control-normativo/spec.md` (qué y por qué), luego `plan.md`, `data-model.md` y `research.md`.
+2. Lee `specs/001-control-normativo/spec.md` (qué y por qué), luego `plan.md`, `data-model.md`, `research.md` y `DESIGN.md` (única fuente de verdad para diseño visual e interfaz).
 3. Trabaja **solo** una tarea de `tasks.md` a la vez, en orden de fase. Marca `[x]` al terminar.
 4. Si el cambio altera comportamiento, **actualiza primero `spec.md`**, luego `plan.md`, `data-model.md` y `tasks.md`, y después el código.
 5. Si algo dice `[NEEDS CLARIFICATION]` sin valor por defecto provisional en `spec.md` §12, no lo implementes: pregunta.
@@ -22,6 +22,7 @@ Si el código y la spec discrepan, la spec manda hasta que se enmiende.
 
 ```
 AGENTS.md            reglas para agentes (principal)
+DESIGN.md            sistema de diseño e identidad visual de la interfaz (única fuente visual)
 CLAUDE.md            importa AGENTS.md
 GEMINI.md            reglas opcionales específicas de Antigravity IDE
 specs/               constitución y especificaciones (001-control-normativo/)
@@ -58,28 +59,31 @@ supabase start && supabase db reset
 
 ## Reglas duras
 
-- **La IA propone, una persona decide:** solo `aprobado` es exportable. La IA nunca escribe en registros aprobados.
+- **La IA propone, una persona decide:** solo `aprobado` es visible en las vistas de consulta ejecutiva y exportable. La IA nunca escribe en registros aprobados.
 - **Triage conservador:** ante la duda, `dudoso`. Si en análisis resulta `relevancia = 'ninguna'`, pasa igual a `pendiente_revision` con aviso visible. Nunca borres documentos; descarta con categoría y motivo, restaurable.
 - **`analisis_ia` es inmutable y por etapa:** cada llamada de IA (`triage`, `analisis`, `redaccion`) crea su propia fila versionada e inmutable, nunca un UPDATE.
 - **Un solo núcleo:** la lógica de negocio vive en `normativo/`. Las clases de estado de Reflex y los jobs solo llaman al núcleo; no dupliques lógica en la interfaz.
 - **Una sola corrida de scraping a la vez:** cron y botón manual pasan por el mismo bloqueo (`pipeline/bloqueo.py`). La carga manual de archivos (`documento_subido`) no bloquea ni es bloqueada por el scraping.
 - **Modelos por configuración y tope de gasto:** nunca escribas un identificador de modelo (`gemini-...`) en el código. Se leen por rol desde variables de entorno. Cambiar de modelo exige repetir la evaluación (`eval/`). `ia/cliente.py` detiene llamadas automáticas si se supera el tope mensual configurado.
 - **IA y APIs externas detrás de interfaces:** no importes `google.genai` ni `google.antigravity` fuera de `normativo/ia/`, ni llames directamente a `api.croma.run` fuera de `normativo/sources/croma_client.py`.
-- **Highlights:** de 1 a 5 ideas con formato `Etiqueta: texto`, con un contexto breve opcional. Es la columna más importante del registro.
-- **Objeto:** en infinitivo a partir del epígrafe ("Por la cual se establece…" pasa a "Establecer…"); los proyectos de ley conservan el título oficial.
+- **Highlights:** guía de estilo de 1 a 5 ideas (con etiqueta opcional `t`, explicación `x` y sub-viñetas opcionales `sub[]`, o párrafo narrativo en circulares/proyectos de ley), preservando `highlights_raw`. No bloquees en SQL si un documento complejo requiere más de 5 ideas.
+- **Objeto y título:** el Objeto va en infinitivo a partir del epígrafe ("Por la cual se establece…" pasa a "Establecer…"); los proyectos de ley conservan el título oficial. Cada registro puede llevar un `titulo` corto descriptivo para consulta y un `titulo_boletin` para productos editoriales.
+- **Trazabilidad normativa sin alucinaciones:** nunca inventes relaciones normativas (`relaciones_normativas`) que no tengan cita textual literal (`evidencia`) en el documento o en los metadatos oficiales (`amendments[]` de Croma). Toda relación detectada automáticamente se marca `detectada_auto = true` y `revisada = false` hasta validación humana.
 - **Actos particulares:** los actos que resuelven la solicitud de una empresa no se descartan; se marcan `acto_particular = true` y van a la pestaña Actos Administrativos Particular.
 - **Proyectos de ley:** son un inventario vivo (se actualizan, no se duplican por mes) y viven en su propia tabla (`proyectos_ley`), con estado de revisión e historial legislativo.
 - **Excel de salida:** se construye desde cero con `openpyxl`. Nunca abras y re-guardes el Excel de la firma con `openpyxl`: elimina sus listas desplegables.
 - **Calidad de datos:** normaliza el número, limpia los parámetros de seguimiento de las URL (`_gl`, `utm_*`), recalcula advertencias al editar y advierte de duplicados antes de aprobar.
 - **Fechas:** emisión y publicación van separadas; `alerta_desfase_fechas` se calcula (en pipeline y al editar), no se escribe a mano. `numero = 'N/A'` en proyectos sin numeración.
 - **Clave de deduplicación:** `fuente_id|tipo_norma|anio|numero_norm` cuando hay número, o `fuente_id|tipo_norma|NA|<hash_corto>` cuando `numero = 'N/A'`, no la URL del PDF. La URL de ubicación apunta a la página que agrupa los documentos relacionados.
-- **Taxonomía:** no inventes valores. Salen de las listas desplegables del Excel (hoja `Hoja5`) y se definen en `data-model.md`. Servicio, Actividad, Efecto y pestaña son valores únicos; combustibles líquidos no es gas natural.
+- **Taxonomía:** no inventes valores. Salen de las listas desplegables del Excel (`Hoja5`) más `Varios` en Actividad (usado en el corte de diciembre 2026) y se definen en `data-model.md`. Servicio, Actividad, Efecto y pestaña son valores únicos; combustibles líquidos no es gas natural; Hidrógeno pertenece al grupo Transversales (sectores eléctrico e hidrocarburos).
 - **Archivos:** solo se guardan en Storage los documentos cargados por usuarios (`documentos-subidos`) y los borradores Word generados (`productos-generados`); los PDF capturados no se guardan, se enlaza la fuente oficial.
 - **Croma API:** usa una cuenta Free dedicada exclusivamente al pipeline (nunca compartida con clientes MCP del equipo legal para evitar agotar los 1.500 créditos/mes). Registra `X-RateLimit-Remaining` en `runs.detalle`, alerta si baja de 200 créditos y maneja HTTP `402` activando el respaldo HTML (`sources/creg.py`).
 - **Fuentes:** respeta robots y términos. `Fetcher` simple por defecto; no uses `StealthyFetcher` para esquivar bloqueos. User-Agent identificado, límite de velocidad y reintentos con espera. Rutas con `requiere_actions = true` (Playwright/JS) corren solo en GitHub Actions, nunca en el servidor Reflex de 1 GB. No automatices Notinet ni LexBase. De compilaciones editoriales protegidas (Secretaría del Senado) guarda solo metadatos y enlace. Cada scraper devuelve las clasificaciones que publica la fuente (serie CREG, área UPME, sector foro MME, comisión Congreso, tipo boletín Gestor) como `pistas`; úsalas antes del LLM.
 - **Prompts:** viven en `normativo/ia/prompts/` versionados. Ningún prompt ni modelo nuevo se libera sin informe en `eval/informes/`.
 
 ## Reflex: notas de implementación
+
+- **Diseño visual:** sigue estrictamente `DESIGN.md` en la raíz del repositorio para colores, tipografía, espaciado y componentes. No copies la paleta ni tipografías del prototipo estático anterior en Netlify.
 
 - Las tareas largas usan `@rx.event(background=True)` y modifican el estado con `async with self:`.
 - Las clases `State` no contienen reglas de negocio; llaman al núcleo.
@@ -106,7 +110,9 @@ supabase start && supabase db reset
 | Término | Significado |
 |---|---|
 | Control Normativo | Proceso de búsqueda, análisis y registro de normativa del sector |
-| Highlights | Resumen ejecutivo del documento: contexto más hasta 5 ideas |
+| Highlights | Resumen ejecutivo del documento: párrafo o lista de ideas (guía: 1–5) con etiqueta y sub-viñetas opcionales |
+| Trazabilidad normativa | Grafo y registro de relaciones (`Modifica`, `Adiciona`, `Deroga`, `Subroga`, `Sustituye`, `Referencia`, `Relacionado`) respaldadas siempre por cita textual (`evidencia`) |
+| Corte mensual | Periodo `YYYY-MM` al que pertenece cada registro; se acumulan mes a mes para el Balance Normativo Anual |
 | Triage | Filtro inicial que descarta lo que el procedimiento manda no registrar |
 | Efectos | Modifica, Adiciona, Deroga, Ninguno (un solo valor) |
 | Pestaña de destino | Una por registro de flujo (`todos`, `energia`, `gas`, `proyectos`, `actos_particulares`); la 6.ª pestaña (`Proyectos de Ley`) se alimenta de `proyectos_ley` |

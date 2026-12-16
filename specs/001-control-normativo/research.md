@@ -1,6 +1,6 @@
 # Investigación: fuentes, costos y decisiones técnicas
 
-**Feature:** `001-control-normativo` · **Actualizado:** 2026-12-09
+**Feature:** `001-control-normativo` · **Actualizado:** 2026-12-15
 > Este archivo es la evidencia detrás de `plan.md`. Los datos de precios y límites cambian: reverificar antes de contratar.
 
 ## 1. Fuentes oficiales (lista del cliente: 17 rutas, 19 direcciones, 9 sitios)
@@ -31,7 +31,7 @@ Origen: lista de direcciones entregada por el cliente y verificada el 23-nov-202
 | 11 | DAPRE | https://dapre.presidencia.gov.co/normativa | ✖ | JavaScript probable | Sí | La lectura no devolvió texto. El Excel enlaza PDF de decretos de este sitio. |
 | 12 | CREG, resoluciones | https://gestornormativo.creg.gov.co/gestor/entorno/resoluciones_por_orden_cronologico.html *(primaria: Croma API `/co/creg/acts-search/v1`)* | ✔ | API Dataset (respaldo HTML) | No | Croma API entrega resoluciones generales (`resolution`) y particulares (`particular_resolution`) desde 1994 con `issued_at`, `published_at`, `gazette_date`, `amendments[]`, `documents[]` y `content.text` a 1 crédito/solicitud (D20). El gestor HTML queda como respaldo. |
 | 13 | CREG, proyectos | https://gestornormativo.creg.gov.co/gestor/entorno/proyectos_resolucion_por_orden_cronologico.html *(primaria: Croma API `kind=draft_resolution`)* | ✔ | API Dataset (respaldo HTML) | No | Cubierta vía Croma API Dataset (`draft_resolution`, ~1.000 proyectos indexados con documentos técnicos y anexos). Las series 701 a 705 coinciden con el servicio. Los actos nuevos aparecen al día siguiente de publicados. |
-| 14 | CREG, circulares | https://gestornormativo.creg.gov.co/gestor/entorno/circulares.html *(primaria: Croma API `kind=circular`)* | ✔ | API Dataset (respaldo HTML) | No | Cubierta vía Croma API Dataset (`circular`, ~2.500 circulares). Validar en T105 si resuelve el rezago de las circulares 363–373 detectado en el listado web (C22). |
+| 14 | CREG, circulares | https://gestornormativo.creg.gov.co/gestor/entorno/circulares.html · https://creg.gov.co/loader.php?lServicio=Documentos&lFuncion=infoCategoriaConsumo&tipo=CI *(primaria: Croma API `kind=circular`)* | ✔ | API Dataset (respaldo HTML) | No | Cubierta vía Croma API Dataset (`circular`, ~2.500 circulares). El corte de diciembre 2026 confirmó que las circulares recientes (hasta la 380) se publican también en `creg.gov.co/loader.php?...&tipo=CI` (respaldo directo para C22). |
 | 15 | MADS, normativa | https://www.minambiente.gov.co/normativa/ | ✔ | HTML estático (WordPress) | No | Cinco ítems por página, siete páginas visibles, con categorías (resoluciones, leyes, decretos, autos, agenda regulatoria, circulares, CONPES, boletín legal, conceptos) y fecha "Publicado". Lo visto es casi todo ambiental, sin relación con energía (C21). |
 | 16 | Gestor del Mercado, informes | https://www.bmcbec.com.co/informes · .../informes/informe-diario · .../informes/informes-semanales | ✔ (el diario) | HTML estático | No | Son informes de seguimiento de variables del mercado mayorista de gas, no normativa (C20, excluidos por default). Filtro por año. |
 | 17 | Gestor del Mercado, boletines | https://www.bmcbec.com.co/boletines | ✔ | HTML estático (Drupal) | No | Unos 122 boletines en 2026 (G-001 a G-122), agrupados por mes sin fecha por ítem. La gran mayoría son operativos. |
@@ -179,6 +179,23 @@ Observaciones:
 - El boletín de Viable agrupa por las mismas categorías de la lista de Servicio del Excel y escribe cada ítem con un **título descriptivo** distinto del Objeto, más texto narrativo derivado de los Highlights. No incluye todos los registros del mes: es una selección.
 - Aparecen discrepancias entre documentos que una persona debe detectar: el boletín de Viable cita el proyecto de ley 240 "de 2024" y un proyecto del MME publicado "el 3 de septiembre de 2024", mientras el radar de Madero indica 2026 en ambos casos.
 
+
+### 5.8 Hallazgos de la plataforma estática del cliente en Netlify y su Instructivo (corte diciembre 2026, `2026-12-03`)
+El cliente compartió el instructivo (`VC_Instructivo Control Normativo_B_26.12.03.docx`) y el código fuente publicado en `vc-control-normativo.netlify.app`. Es un archivo HTML autocontenido generado con Claude a partir del Excel de cada corte (mediante una versión local de edición que reemplaza `index.html` cada mes en Netlify, sin backend, sin IA de captura y sin acumulación histórica).
+
+Hallazgos funcionales y de datos relevantes para la plataforma nueva (Opción A):
+- **Arquitectura de módulos aprobada funcionalmente por el equipo:** *Inicio* (dashboard ejecutivo con 4 KPIs por módulo y sector, 13 energéticos agrupados en 4 bloques y pulso diario del mes), *Inventario normativo* (definitivas), *Proyectos regulatorios* (con columna `Comentarios hasta` y distinción de no vigencia), *Proyectos de ley* (tablero Kanban de 5 etapas —1.er debate a Sanción— + tabla + etiqueta `Reciente` ≤ 30 días), *Actos particulares* y **Trazabilidad** (mapa bipartito + *Cambios en trámite* + *Pendientes de documentar* + tabla con cita textual).
+- **Trazabilidad normativa:** Usa 7 tipos de relación (`Modifica`, `Adiciona`, `Deroga`, `Subroga`, `Sustituye`, `Referencia`, `Relacionado`), con cita textual obligatoria (`evidencia`), detección automática por regex sobre `Objeto`/`Highlights` marcada como *"Detectada en el texto, pendiente de revisión"*, y alertas de registros con efecto fuerte sin norma afectada.
+- **Proyección 2027 — Balance Normativo Anual:** El instructivo (§7) plantea acumular los cortes mes a mes desde enero de 2027 para medir producción regulatoria por entidad/sector/energético, normas más intervenidas, conversión de proyectos a definitivos y avance legislativo, sugiriendo añadir columnas de `Disposición afectada` y `Tipo de relación`.
+- **Evolución real de datos frente a octubre:**
+  - Aparece el valor **`Varios`** en Actividad (en 3 de 6 normas definitivas de diciembre).
+  - **Hidrógeno** está ubicado explícitamente en el grupo **Transversales** (`sectores: ["electrico", "hidrocarburos"]`), aclarando C3.
+  - **Actos particulares** se definen como actuaciones dirigidas a agentes o mercados específicos (ajustes de planes de inversión, mercados relevantes y cargos de distribución), aclarando C16.
+  - **Circular CREG 380** enlaza a `creg.gov.co/loader.php?lServicio=Documentos&lFuncion=infoCategoriaConsumo&tipo=CI`, revelando la URL de circulares recientes (C22).
+  - **Highlights flexibles:** admiten párrafo narrativo sin etiqueta (`t: null`), sub-viñetas anidadas (`sub[]`, ej. Circular UPME 123) y más de 5 ítems en casos complejos (6 en el PL Reforma Tributaria).
+  - **Múltiples URLs o referencia textual:** un registro puede traer >1 URL (Circular UPME 123 trae 2 PDFs) o solo texto de referencia sin URL (`gc_1400_2025.pdf`), y un campo `titulo` corto separado de `objeto`.
+- **Identidad visual:** Aunque el HTML de Netlify usa paleta/tipografía propia de la firma, la nueva plataforma en Reflex sigue **exclusivamente `DESIGN.md`** del repositorio (decisión del equipo de desarrollo).
+
 ## 6. Implicaciones para el SDD
 
 | Hallazgo | Cambio en el conjunto |
@@ -197,4 +214,5 @@ Observaciones:
 | Estructura del boletín, notas y artículos | US8, FR-023, `boletines` (`tipo_producto`) y `boletin_items` |
 | Rutas JS en servidor de 1 GB | `fuentes.requiere_actions`, ejecución exclusiva en GitHub Actions (D10) |
 | Trazabilidad y control de costo en IA | `analisis_ia.etapa`, `google-genai` tras interfaz (D4), cortacircuitos mensual (D5) |
-| CREG (~56% del volumen) disponible como Dataset síncrono gratuito en Croma API | D20: adaptador `creg_croma.py` + `croma_client.py` (respaldo `creg.py` ante `402`), monitoreo `X-RateLimit-Remaining`, evaluación de Imprenta Nacional (T105/T106) |
+| CREG (~56% del volumen) disponible como Dataset síncrono gratuito en Croma API | D20: adaptador `creg_croma.py` + `croma_client.py` (respaldo `creg.py` ante `402`), monitoreo `X-RateLimit-Remaining`, Imprenta Nacional (T105/T106) |
+| Plataforma estática Netlify del cliente + proyección Balance 2027 | Opción A (D21): sistema unificado en Reflex + Supabase (reemplaza Excel y Netlify) con diseño regido por `DESIGN.md`; D22: `relaciones_normativas` con evidencia obligatoria; `actividad` añade `varios`; `highlights` flexibles con `sub[]`; `corte_mes` acumulativo; Kanban de 5 etapas en `proyectos_ley` |

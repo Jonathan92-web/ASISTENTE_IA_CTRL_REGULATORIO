@@ -1,8 +1,8 @@
 # Especificación: Control Normativo y Regulatorio Energético asistido por IA
 
-**Feature:** `001-control-normativo` · **Estado:** Borrador v5.1 · **Fecha:** 2026-12-09
+**Feature:** `001-control-normativo` · **Estado:** Borrador v6.0 · **Fecha:** 2026-12-15
 **Cliente:** Viable Consultores (firma de consultoría legal del sector energético; contacto: Fabian Martinez)
-**Fuentes de verdad:** (1) Guía "Capacitación Control y Análisis Normativo" (16-mar-2026), (2) Propuesta Comercial, (3) documento de stack tecnológico (de él se toman los tres disparadores, el origen de captura y las pestañas de destino), (4) el Registro de Control Normativo de octubre de 2026 (Excel) y tres boletines de ejemplo (de ellos se toman las listas de valores, las seis pestañas, el seguimiento de proyectos de ley y la estructura del boletín), (5) la lista de rutas de consulta entregada por el cliente (17 rutas, 19 direcciones, 9 sitios), verificada el 23-nov-2026 (ver `research.md` §1).
+**Fuentes de verdad:** (1) Guía "Capacitación Control y Análisis Normativo" (16-mar-2026), (2) Propuesta Comercial, (3) documento de stack tecnológico (de él se toman los tres disparadores, el origen de captura y las pestañas de destino), (4) el Registro de Control Normativo de octubre de 2026 (Excel) y tres boletines de ejemplo (de ellos se toman las listas de valores, las seis pestañas, el seguimiento de proyectos de ley y la estructura del boletín), (5) la lista de rutas de consulta entregada por el cliente (17 rutas, 19 direcciones, 9 sitios), verificada el 23-nov-2026 (ver `research.md` §1), (6) el Instructivo y la plataforma estática de consulta en Netlify del cliente (corte diciembre de 2026, `VC_Instructivo Control Normativo_B_26.12.03.docx`), de donde se incorporan el flujo funcional de consulta, trazabilidad, tablero legislativo y proyección de Balance Normativo Anual 2027 (la identidad visual se rige por `DESIGN.md` del repositorio).
 
 > Este documento describe **qué** debe hacer el sistema y **por qué**. No define tecnología; eso vive en `plan.md`.
 
@@ -10,7 +10,7 @@
 
 ## 1. Problema y objetivo
 
-El equipo de la firma hace Control Normativo a mano: busca normas en las páginas de varias entidades, las analiza y las registra en un Excel mensual en SharePoint. Es lento, repetitivo y consume el tiempo que debería ir al análisis profundo y a los productos finales (notas de prensa, artículos, boletines).
+El equipo de la firma hace Control Normativo a mano: busca normas en las páginas de varias entidades, las analiza, las registra en un Excel mensual en SharePoint y luego actualiza manualmente un archivo HTML estático en Netlify en cada corte (reemplazando el corte anterior y perdiendo el histórico acumulado). Es lento, repetitivo y consume el tiempo que debería ir al análisis profundo y a los productos finales (notas de prensa, artículos, boletines y balance anual).
 
 **Objetivo:** automatizar la búsqueda, el filtro, el análisis inicial y el pre-registro de la normativa, dejando a las personas la revisión, la aprobación y el análisis profundo.
 
@@ -34,11 +34,11 @@ El equipo de la firma hace Control Normativo a mano: busca normas en las página
 
 ## 3. Alcance
 
-**Dentro:** captura desde las fuentes oficiales listadas en `research.md` con tres disparadores (programado, manual desde el panel y carga directa de documentos); triage; análisis inicial y re-análisis bajo demanda; panel de revisión; exportación al formato del Excel actual; borradores de boletín, nota de prensa y artículo; carga manual de documentos (PDF o Word); monitoreo de fuentes.
+**Dentro (Opción A — Plataforma unificada que reemplaza Excel y Netlify):** captura desde las fuentes oficiales listadas en `research.md` con tres disparadores (programado, manual y carga directa); triage; análisis inicial, re-análisis y extracción de relaciones normativas con cita textual; panel operativo de revisión y aprobación; **módulo de consulta ejecutiva en vivo** (Inicio/Dashboard, Inventario normativo, Proyectos regulatorios, Proyectos de ley en Kanban/tabla, Actos particulares, búsqueda global y ficha lateral sin perder filtros); **Seguimiento y Trazabilidad Normativa**; **acumulación histórica de cortes y Balance Normativo Anual**; exportación al formato `.xlsx` vigente; borradores de boletín, nota de prensa y artículo; carga manual de PDF/Word; monitoreo de fuentes. El diseño visual de toda la interfaz sigue exclusivamente `DESIGN.md`.
 
 **Fuera (en esta versión):** análisis profundo automatizado; la versión final de notas de prensa, artículos y boletines (el sistema solo genera borradores); acceso automatizado a servicios con licencia (Notinet, LexBase); notificaciones a clientes finales de la firma; aplicación móvil.
 
-> **Gestión de entregas (MVP vs alcance completo):** Si el presupuesto o cronograma requiere entrega por fases, las historias P1 + US5 + US6 + US7 (sobre fuentes HTML prioritarias y carga manual para el resto) conforman la **v1 entregable**, dejando fuentes JS complejas (Fase 5), US8 (borradores Word), US10 (seguimiento legislativo) y todos los P3 como **v2** (ver `plan.md` §13).
+> **Gestión de entregas (MVP incremental):** Se arranca con un **MVP vertical** sobre **CREG (Croma API + respaldo Scrapling) e Imprenta Nacional (Croma API)** más carga manual, cubriendo captura → triage → IA + relaciones → revisión/aprobación → consulta ejecutiva base + trazabilidad → exportación Excel. A continuación se suman las demás URLs una por una, luego tablero Kanban de proyectos de ley (US10), Balance Anual (US12) y borradores Word (US8) (ver `plan.md` §13).
 
 ## 4. Historias de usuario
 
@@ -73,7 +73,7 @@ Como analista quiero recibir el registro ya analizado, para dedicarme a verifica
 2. *Dado* que existen considerandos, documento base o memoria justificativa, *entonces* el análisis los usa primero para entender alcance y razones.
 3. *Dado* un proyecto para consulta, *entonces* las acciones incluyen las fechas para presentar comentarios; *dado* una norma definitiva, *entonces* incluyen los plazos de cumplimiento; y en ambos casos los eventos de socialización que se mencionen.
 4. *Dado* que la norma modifica, adiciona o deroga otra, *entonces* el Efecto registra uno de Modifica, Adiciona, Deroga o Ninguno (el predominante, como hace hoy el equipo cuando una norma modifica y adiciona a la vez) y se listan las normas afectadas.
-5. Los Highlights son una lista de **1 a 5** ideas, cada una con una etiqueta corta y su explicación (como en el Excel actual); un documento simple puede tener una sola idea, y puede añadirse un contexto breve.
+5. Los Highlights siguen la guía de **1 a 5 ideas** (admitiendo formatos reales del equipo: párrafo narrativo sin etiqueta, ideas con etiqueta corta `t` y texto `x`, sub-viñetas anidadas `sub[]`, y casos excepcionales con más de 5 ideas en proyectos complejos como reformas tributarias), conservando `highlights_raw`.
 6. El Objeto se redacta en infinitivo a partir del epígrafe oficial ("Por la cual se establece…" pasa a "Establecer…"); en los proyectos de ley se conserva el título oficial.
 7. Servicio, Actividad y Efecto son un solo valor de sus listas. Combustibles líquidos no se clasifica como gas natural (observación de revisión del Excel de octubre).
 8. *Dado* que durante el análisis la IA clasifica `relevancia = 'ninguna'`, *entonces* el documento NO se descarta silenciosamente: pasa a `pendiente_revision` con un aviso visible ("IA sugirió relevancia: Ninguna") para que la persona confirme si lo rechaza/descarta o lo aprueba.
@@ -86,7 +86,7 @@ Como analista quiero revisar, corregir y aprobar cada registro en una pantalla, 
 2. *Cuando* apruebo, *entonces* el registro queda `aprobado` y mis iniciales quedan como "Persona a cargo".
 3. *Cuando* edito un campo, *entonces* el sistema conserva el valor original de la IA y el valor final, y recalcula en vivo `alerta_desfase_fechas`, limpieza de URL y advertencias de calidad.
 4. *Cuando* marco un registro como producto final, *entonces* aparece como candidato para boletines, notas o artículos.
-5. Puedo ver los registros por las seis pestañas (**Todos, Energía, Gas, Proyectos, Actos Administrativos Particular y Proyectos de Ley**); cada registro de flujo pertenece a una sola de las cinco primeras, propuesta por el sistema y editable, y puedo filtrar por entidad, fecha, estado y texto.
+5. Puedo navegar los registros en **módulos ejecutivos de consulta** (Inicio con KPIs, 13 energéticos agrupados en 4 bloques y pulso diario; Inventario normativo; Proyectos regulatorios; Proyectos de ley en Kanban/tabla; Actos particulares; Trazabilidad) y también filtrarlos por las pestañas del Excel (**Todos, Energía, Gas, Proyectos, Actos Administrativos Particular, Proyectos de Ley**). Al abrir la ficha lateral de un registro y cerrarla (o pasar al anterior/siguiente), los filtros activos se conservan.
 6. Antes de aprobar, el sistema me advierte de duplicados, de un número que no coincide con el de la URL o el título, y de campos vacíos.
 7. *Dado* un documento no aprobado, *cuando* solicito "Re-analizar con IA", *entonces* el sistema genera una nueva versión inmutable en `analisis_ia` y actualiza la propuesta en revisión sin sobrescribir registros ya aprobados.
 8. (P3) Puedo dejar comentarios en un registro mencionando a una persona, y el director o directora puede responder y resolverlos.
@@ -138,6 +138,25 @@ Como analista quiero seguir cada proyecto de ley vigente con su estado legislati
 2. *Dado* que el estado cambia en la página del Congreso, *cuando* corre la captura, *entonces* el proyecto se actualiza, se conserva el historial de estados y vuelve a `pendiente_revision` con aviso de cambio; no se crea un registro nuevo.
 3. *Dado* un proyecto sancionado, archivado o retirado, *entonces* deja de figurar como vigente.
 
+
+
+### US11 (P1): Seguimiento y trazabilidad normativa
+Como analista o director/a quiero consultar qué disposición modifica, adiciona, deroga, sustituye, subroga o cita a otra —siempre con la cita textual que lo soporta— para analizar impactos sobre el marco vigente y detectar registros con efecto declarado pero sin norma afectada identificada.
+
+**Escenarios**
+1. *Dado* un documento analizado por la IA o capturado con `amendments[]` desde Croma API, *cuando* el texto o metadatos nombran expresamente otra norma con tipo, número y año, *entonces* el sistema registra la relación en `relaciones_normativas` con `tipo_relacion`, `destino_texto`, `evidencia` (cita textual literal), `campo_fuente` y `detectada_auto = true`, `revisada = false`.
+2. *Dado* que la IA no encuentra cita textual explícita de la norma afectada, *entonces* NO inventa ninguna relación; si el registro declara `efecto` en (`Modifica`, `Adiciona`, `Deroga`) sin relaciones fuertes asociadas, aparece en la lista de **Pendientes de documentar**.
+3. *Dado* el módulo de Trazabilidad, *cuando* consulto el mapa o la tabla de relaciones, *entonces* puedo filtrar por tipo de relación (`Modifica`, `Adiciona`, `Deroga`, `Sustituye`, `Subroga`, `Referencia`, `Relacionado`) y por alcance (normas definitivas vs proyectos en trámite que cambiarían el marco vigente), y hacer clic en cualquier norma interna para abrir su ficha.
+4. *Dado* una relación marcada como *"Detectada automáticamente, pendiente de revisión"*, *cuando* el analista la confirma, edita o elimina en la ficha de revisión, *entonces* queda marcada `revisada = true` (o eliminada) antes de aprobar.
+
+### US12 (P2): Consulta ejecutiva unificada y Balance Normativo Anual (acumulado)
+Como director/a o analista quiero una vista de Inicio ejecutiva sobre los registros aprobados y la capacidad de acumular cortes mes a mes (en lugar de reemplazarlos), para generar balances anuales de actividad regulatoria por entidad, sector, energético, tipo de norma y normas más intervenidas.
+
+**Escenarios**
+1. *Dado* que entro a Inicio, *entonces* veo el corte activo (o el rango de cortes acumulados), 4 indicadores principales (Normas definitivas, Proyectos regulatorios, Proyectos de ley, Actos particulares) con distribución por sector (Eléctrico, Hidrocarburos, Transversal), los 13 energéticos agrupados en 4 bloques con enlaces pre-filtrados, pulso/calendario diario, distribución por entidad/tipo/actividad/efecto y búsqueda global (atajo `/`).
+2. *Dado* que se aprueban registros de enero, febrero y meses sucesivos de 2027, *entonces* cada registro conserva su `corte_mes` (`YYYY-MM`) sin sobrescribir meses previos.
+3. *Dado* un año seleccionado en el Balance Normativo Anual, *entonces* el sistema muestra: normas expedidas mes a mes por entidad/tipo/sector/energético; normas más intervenidas (modificadas/derogadas); tasa de conversión de proyectos regulatorios a normas definitivas; avance legislativo de proyectos de ley; y actos particulares por agente/trámite.
+
 ## 5. Requisitos funcionales
 
 **Captura**
@@ -157,7 +176,7 @@ Como analista quiero seguir cada proyecto de ley vigente con su estado legislati
 - **FR-010** Para documentos `relevante` o `dudoso` el sistema propone: propósito, motivación, efecto (uno de Modifica, Adiciona, Deroga o Ninguno; el predominante), normas afectadas y acciones con fecha.
 - **FR-011** El sistema propone un Servicio y una Actividad (un valor de cada lista de la sección 7), usando `todos` y `otro` cuando ninguno aplique en particular.
 - **FR-012** El sistema propone la relevancia según los tres casos del procedimiento: interés del equipo, del equipo y del público, o ninguno. Si la IA propone `ninguna`, el documento pasa igual a `pendiente_revision` con aviso visible para decisión humana.
-- **FR-013** Los Highlights son de 1 a 5 ideas, cada una con una etiqueta corta y una explicación concreta, en forma de resumen ejecutivo (con un contexto breve opcional).
+- **FR-013** Los Highlights siguen la guía de 1 a 5 ideas en formato de resumen ejecutivo, admitiendo etiqueta opcional (`t`), texto (`x`), sub-viñetas anidadas (`sub[]`), párrafo narrativo y casos complejos con más de 5 ideas, preservando el texto plano (`highlights_raw`).
 - **FR-014** Un documento con relevancia "equipo y público" se marca como candidato a producto final.
 - **FR-015** Cada invocación de IA (`triage`, `analisis`, `redaccion`) guarda etapa, modelo, versión del prompt, tokens y costo en un registro inmutable.
 
@@ -166,7 +185,7 @@ Como analista quiero seguir cada proyecto de ley vigente con su estado legislati
 - **FR-017** Estados del documento: `nuevo`, `descartado`, `pendiente_revision`, `aprobado`, `rechazado`, `error`. Solo `aprobado` es exportable.
 - **FR-018** "Persona a cargo" corresponde a las iniciales de la persona que aprueba o edita. Es un campo interno: el Excel de octubre de 2026 no tiene esa columna (C15).
 - **FR-019** Se conserva la diferencia entre el valor propuesto por la IA y el valor final de cada campo editado (tanto en `registros` como en `proyectos_ley`).
-- **FR-020** Seis vistas: **Todos, Energía, Gas, Proyectos, Actos Administrativos Particular** (vistas sobre un único conjunto `registros`, con filtros y búsqueda; cada registro pertenece a **una sola** de estas cinco pestañas, propuesta por el sistema y editable) más **Proyectos de Ley** (sobre la tabla `proyectos_ley`).
+- **FR-020** Navegación unificada con dos planos coherentes: (a) **Consulta ejecutiva** sobre registros aprobados: *Inicio* (dashboard + 13 energéticos en 4 grupos + pulso diario), *Inventario normativo* (definitivas), *Proyectos regulatorios* (con fecha límite de comentarios y distinción visual de no vigencia), *Proyectos de ley* (tablero Kanban de 5 etapas + tabla + etiqueta `Reciente` ≤ 30 días), *Actos particulares*, *Trazabilidad* y *Balance Anual*; con búsqueda global (`/`) y ficha lateral que conserva filtros; y (b) **Bandeja operativa de revisión** filtrable también por las seis pestañas del Excel (`todos`, `energia`, `gas`, `proyectos`, `actos_particulares`, `proyectos_de_ley`).
 - **FR-021** Carga directa de documentos PDF o Word (y, opcionalmente, por URL) con el mismo flujo; el archivo cargado se conserva en Storage privado y no se bloquea por corridas de scraping en curso (US6).
 
 **Exportación**
@@ -200,6 +219,11 @@ Como analista quiero seguir cada proyecto de ley vigente con su estado legislati
 - **FR-041** Los anexos de un documento (memoria justificativa, formularios y matrices de comentarios) se agrupan bajo el documento principal aunque la fuente los liste como ítems separados, y un mismo documento listado en varias secciones de una fuente se registra una sola vez.
 - **FR-042** Un analista puede solicitar el re-análisis por IA de un documento o proyecto de ley no aprobado; la nueva salida se guarda como nueva versión inmutable en `analisis_ia` y actualiza los campos propuestos en revisión.
 
+- **FR-043** El sistema mantiene un grafo/registro de relaciones normativas (`relaciones_normativas`) con 7 tipos (`modifica`, `adiciona`, `deroga`, `subroga`, `sustituye`, `referencia`, `relacionado`), cada una respaldada obligatoriamente por una cita textual (`evidencia`) y su `campo_fuente`. Las detectadas automáticamente (IA, regex o `amendments[]` de Croma) llevan `detectada_auto = true` hasta ser confirmadas en revisión. El sistema señala automáticamente los registros con efecto fuerte sin relación fuerte documentada (*Pendientes de documentar*).
+- **FR-044** Cada registro admite un `titulo` corto descriptivo (distinto del Objeto y del título de boletín), múltiples URLs de ubicación (`urls_ubicacion`) o una referencia textual cuando no existe enlace (`ubicacion_texto`), y un periodo de corte (`corte_mes`, `YYYY-MM`).
+- **FR-045** Acumulación histórica de cortes mensuales y vista de **Balance Normativo Anual** con métricas agregadas por año/mes, entidad, sector, energético, normas más intervenidas, proyectos convertidos a definitivos y avance legislativo (US12).
+- **FR-046** La interfaz web en `normativo_web/` respeta estrictamente el sistema de diseño definido en `DESIGN.md` del repositorio (sin copiar la identidad visual del prototipo estático anterior en Netlify).
+
 ## 6. Requisitos no funcionales
 
 - **NFR-001 Costo:** operación total ≤ 200.000 COP/mes (IA más infraestructura), con límite de gasto configurado en la nube y cortacircuitos automático mensual en el cliente de IA.
@@ -218,7 +242,12 @@ Como analista quiero seguir cada proyecto de ley vigente con su estado legislati
 > Origen: guía de Control Normativo y listas desplegables del Excel de octubre de 2026 (hoja `Hoja5`). Cuando la guía y el Excel difieren, se sigue la práctica del Excel y la diferencia se documenta.
 
 **Sectores:** eléctrico (energía convencional y no convencional), gasista (gas natural, gas natural licuado, GLP), hidrógeno y combustibles relacionados (petróleo, combustibles líquidos, biocombustibles).
-**Servicio (13 valores del Excel, uno por registro):** Gas Combustible (General), (Gas Natural), (Gas Natural Licuado) y (Gas Licuado de Petróleo); Energía Eléctrica (General), (Fuentes Convencionales), (Fuentes Renovables) y (ZNI); Petróleo; Combustibles Líquidos; Biocombustibles; Hidrógeno; y Todos (transversal). Combustibles Líquidos es distinto de gas natural.
+**Servicio (13 valores del Excel, uno por registro, agrupados en 4 bloques y 2 sectores + transversal):**
+- *Energía eléctrica* (sector eléctrico): Energía Eléctrica (General), (Fuentes Convencionales), (Fuentes Renovables), (ZNI).
+- *Gas combustible* (sector hidrocarburos): Gas Combustible (General), (Gas Natural), (Gas Natural Licuado), (Gas Licuado de Petróleo).
+- *Petróleo y combustibles* (sector hidrocarburos): Petróleo, Combustibles Líquidos, Biocombustibles.
+- *Transversales* (sectores eléctrico e hidrocarburos): **Hidrógeno**, Todos.
+Combustibles Líquidos es distinto de gas natural.
 **Pestañas de destino:** cinco para registros de flujo (`todos`, `energia`, `gas`, `proyectos`, `actos_particulares`) y una sexta pestaña (`Proyectos de Ley`) respaldada por la tabla `proyectos_ley`.
 
 **Actividades por cadena (incluyendo, sin limitarse a):**
@@ -226,7 +255,7 @@ Como analista quiero seguir cada proyecto de ley vigente con su estado legislati
 - *Gas combustible:* producción (exploración, explotación, extracción), transporte, distribución, comercialización.
 - *Hidrógeno:* producción, acondicionamiento, almacenamiento, transporte, restitución.
 
-En el Excel actual la lista de Actividad es: Producción, Generación, Transporte, Transmisión, Distribución, Comercialización y Otro. Las actividades de hidrógeno de la guía no están en esa lista (C3) y "Otro" se usa en cerca de un tercio de los registros de octubre.
+En el Excel actual y el corte de diciembre 2026 la lista de Actividad incluye: Producción, Generación, Transporte, Transmisión, Distribución, Comercialización, **Varios** y Otro. Las actividades de hidrógeno de la guía no están en esa lista (C3).
 
 **Tipo de Norma:** ley, decreto (de cualquier tipo, del MME u otros ministerios con injerencia en el sector), resolución, circular, documento CONPES, acuerdo, informe, boletín (p. ej. los del Gestor del Mercado de gas), auto u otro. Los documentos CONPES son de política pública y **no son vinculantes**.
 **Tipo de Documento:** proyecto o documento en consulta, o definitivo.
@@ -240,14 +269,15 @@ En el Excel actual la lista de Actividad es: Producción, Generación, Transport
 - **BR-001** No se registran: actos que ordenan giros, pagos o abonos (subsidios, regalías, contribuciones u otros); actos que deciden asuntos administrativos internos de las entidades; documentos meramente informativos o recurrentes sin efecto regulatorio (ventanas de mantenimiento e indicadores periódicos del Gestor del Mercado, confirmación periódica del estado del sistema o precios de referencia de la CREG); y documentos fuera del alcance sectorial (p. ej. minería o asuntos ambientales sin relación con energía). Los actos que resuelven la solicitud de una empresa en particular que interesan al sector (p. ej. mercados relevantes de distribución de gas) NO se descartan: se marcan `acto_particular` y van a la pestaña Actos Administrativos Particular (criterio exacto en C16).
 - **BR-002** Un proyecto sin numeración lleva `N/A` en Número.
 - **BR-003** La fecha de publicación es la del Diario Oficial si existe; si no, la de la página web de la entidad. La fecha de emisión impresa puede diferir (frecuente en la CREG); ambas se guardan. Si la publicación cae en un mes o año posterior al de la emisión, se activa la alerta de desfase (FR-031).
-- **BR-004** Los Highlights son la columna más importante del registro: concretos, en formato de resumen ejecutivo, con 1 a 5 ideas.
+- **BR-004** Los Highlights son la columna más importante del registro: concretos, en formato de resumen ejecutivo; guía de 1 a 5 ideas (con etiqueta opcional y sub-viñetas si aportan claridad), admitiendo párrafo narrativo o más de 5 ideas en textos complejos.
 - **BR-005** El análisis consulta primero los considerandos, el documento base o la memoria justificativa.
 - **BR-006** Las cinco pestañas de flujo son vistas de los mismos registros, no conjuntos separados; cada registro pertenece a una sola, según su campo `pestana_destino`.
 - **BR-007** Reglas por defecto de la pestaña (propuesta a confirmar en C3, C16 y C17): proyecto o documento en consulta → `proyectos`; acto de una empresa en particular → `actos_particulares`; Servicio `todos` → `todos`; Energía Eléctrica → `energia`; Gas Combustible, Combustibles Líquidos, Petróleo y Biocombustibles → `gas`; Hidrógeno → `todos` (provisional hasta resolver C3). Los proyectos de ley del Congreso viven en `proyectos_ley` (pestaña Proyectos de Ley).
 - **BR-008** El Objeto se redacta en infinitivo a partir del epígrafe oficial; los proyectos de ley conservan el título oficial.
 - **BR-009** Efecto es un único valor; si la norma modifica y adiciona, se registra el predominante (en octubre, "modificar y adicionar" se registró como Modifica).
 - **BR-010** El número se guarda en formato canónico (p. ej. `701 154`) y se compara sin espacios, barras ni guiones para detectar duplicados.
-- **BR-011** Los proyectos de ley se actualizan, no se duplican por mes; su fecha de referencia es la última actualización en el Congreso.
+- **BR-011** Los proyectos de ley se actualizan, no se duplican por mes; su fecha de referencia es la última actualización en el Congreso (se marcan como `Reciente` si se actualizaron en los últimos 30 días).
+- **BR-012** Fidelidad estricta en trazabilidad: nunca se registra una relación normativa sin cita textual literal (`evidencia`) en el documento o en los metadatos oficiales de la entidad.
 
 ## 8. Entidades clave (conceptual)
 
@@ -300,7 +330,7 @@ Clasificadas en **bloqueantes de Gate 0** (requieren respuesta explícita antes 
 
 ### 12.1 Bloqueantes de Gate 0
 
-- **[NEEDS CLARIFICATION] C3:** ¿Dónde se registra hidrógeno? El Excel tiene seis pestañas de datos y ninguna es de hidrógeno; su lista de Servicio incluye Hidrógeno, pero la de Actividad no incluye sus actividades. *(Default provisional si se requiere avanzar: pestaña `todos` y actividad exportada como `Otro`.)*
+- **[NEEDS CLARIFICATION] C3 (casi resuelta por plataforma diciembre 2026):** En su plataforma de diciembre 2026 el cliente clasificó **Hidrógeno** dentro del grupo **Transversales** (`sectores: [electrico, hidrocarburos]`). Falta confirmar únicamente si desean ampliar la lista de Actividad del Excel con las actividades de hidrógeno o mantener `Otro` al exportar.
 - **[NEEDS CLARIFICATION] C4:** (Parcialmente resuelta con `Hoja5` del Excel de octubre.) Confirmar que esas listas son las vigentes (Tipo de Norma varía entre 6, 8 y 10 valores según la hoja).
 - **[NEEDS CLARIFICATION] C5:** Número de usuarios, roles reales y sus iniciales.
 - **[NEEDS CLARIFICATION] C6:** Umbrales de SC-001 a SC-003 y duración del piloto en paralelo.
@@ -308,8 +338,8 @@ Clasificadas en **bloqueantes de Gate 0** (requieren respuesta explícita antes 
 - **[NEEDS CLARIFICATION] C9:** Plantillas Word corporativas (boletín, nota de prensa, artículo) y confirmar si Madero Asociados y Óptima Consultores son solo referencia de formato (prioridad, "qué implica").
 - **[NEEDS CLARIFICATION] C11:** ¿Quién mantiene los scrapers cuando una entidad cambie su sitio (incluido o servicio aparte)?
 - **[NEEDS CLARIFICATION] C12:** Cadencia: ¿basta la corrida semanal de los lunes o se activa la diaria en días hábiles (recomendada por las ventanas de 1 día en foros del MME)?
-- **[NEEDS CLARIFICATION] C16:** Actos administrativos particulares: criterio exacto de cuáles se enrutan a Actos Administrativos Particular (ej. CREG serie 501/502) y cuáles se descartan.
-- **[NEEDS CLARIFICATION] C22:** El listado web de circulares de la CREG terminaba en la 362 mientras octubre registra hasta la 373. ¿De dónde las toma hoy el equipo? *(Validar en T105 si el dataset de CREG en Croma API ya indexa las circulares 363–373.)*
+- **[NEEDS CLARIFICATION] C16 (aclarada parcialmente por plataforma diciembre 2026):** El módulo los define como *"actuaciones dirigidas a agentes o mercados específicos, como el inicio de trámites de ajuste de planes de inversión y de aprobación de mercados relevantes y cargos de distribución"* (incluidos autos de inicio y resoluciones CREG serie 501/502). Confirmar si se mantiene ese criterio como definitivo.
+- **C22 (resuelta parcialmente, 2026-12-15):** El corte de diciembre 2026 muestra que el equipo toma las circulares recientes (p. ej. Circular 380) desde `https://creg.gov.co/loader.php?lServicio=Documentos&lFuncion=infoCategoriaConsumo&tipo=CI`. Validar en T105 si el dataset de Croma API las indexa y usar esa URL como respaldo directo.
 - **[NEEDS CLARIFICATION] C24:** No se pudieron leer CONPES (DNP), SSPD proyectos, MME definitivos (robots) ni DAPRE. ¿Se consultan con usuario, otra dirección o pasan a carga manual asistida?
 
 ### 12.2 Con valor por defecto provisional (confirmación rápida)
@@ -340,3 +370,4 @@ Clasificadas en **bloqueantes de Gate 0** (requieren respuesta explícita antes 
 | 2026-11-23 | v4: rutas del cliente verificadas (17 rutas, 19 direcciones; C13 resuelta, C14 parcial); categoría `fuera_de_alcance`; FR-038 a FR-041; NFR-010 derechos de autor; casos borde de las fuentes; C12 reforzada; C20 a C24 |
 | 2026-12-09 | v5: resueltas incoherencias en FR-007, FR-020 y §9 (actos particulares, `fuera_de_alcance`, 6 pestañas); regla explícita para `relevancia = ninguna` (US3.8, FR-012); añadido re-análisis manual (FR-042); precisados bloqueo sin afectar carga manual (US6.1), URL de ubicación en Excel para subidos (US5.4, FR-022), cortacircuitos de gasto (NFR-001), retención en Storage (NFR-004), nota de prensa/artículo (US8.6) y priorización de C1–C24 en §12 |
 | 2026-12-09 | v5.1: añadida alerta de cuota baja en APIs externas (FR-025) y notas de validación con Croma API en C2 y C22 |
+| 2026-12-15 | v6.0 (Opción A): plataforma unificada que reemplaza Excel y Netlify; nuevas US11 (Trazabilidad normativa con evidencia textual), US12 (Consulta ejecutiva y Balance Normativo Anual 2027), FR-043 a FR-046, BR-012; Actividad añade `Varios`; Highlights flexibles con sub-viñetas; 13 energéticos en 4 grupos; evidencia de C3, C16 y C22; autoridad visual delegada a `DESIGN.md` |

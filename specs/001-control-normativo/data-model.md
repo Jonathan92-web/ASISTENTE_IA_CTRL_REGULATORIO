@@ -1,7 +1,7 @@
 # Modelo de datos
 
 **Feature:** `001-control-normativo` · **Spec:** [spec.md](./spec.md) · **Plan:** [plan.md](./plan.md)
-> Diseño **v5.1** (2026-12-09): ajustado al stack Python/Reflex/Supabase, al Excel de octubre de 2026, a los boletines de ejemplo, a las 17 rutas verificadas y a las correcciones de consistencia (trazabilidad por etapa en `analisis_ia`, `clave_dedupe` sin colisión en `N/A`, revisión de `proyectos_ley`, generalización de `boletines` y bloqueo exclusivo para scraping). Los valores de los enums salen de `Hoja5` del Excel; confirmar vigencia en C4.
+> Diseño **v6.0** (2026-12-15): ajustado a la **Opción A** (plataforma unificada que reemplaza Excel + sitio estático Netlify), incorporando `relaciones_normativas` (trazabilidad con evidencia textual), `varios` en `actividad`, `highlights` flexibles con sub-viñetas, `titulo`, múltiples URLs/referencia textual, `corte_mes` acumulativo para Balance Normativo Anual 2027 y campos de etapa Kanban en `proyectos_ley`.
 
 ## 1. Principios del modelo
 
@@ -23,11 +23,11 @@ create type servicio as enum (
 -- "Petróleo", "Combustibles Líquidos", "Biocombustibles", "Hidrógeno", "Todos" (transversal).
 
 create type actividad as enum (
-  'produccion','generacion','transporte','transmision','distribucion','comercializacion','otro',
+  'produccion','generacion','transporte','transmision','distribucion','comercializacion','varios','otro',
   'acondicionamiento','almacenamiento','restitucion'
 );
--- Las 7 primeras son la lista del Excel. Las 3 últimas (hidrógeno, de la guía) no están en esa lista (C3):
--- al exportar se escriben como "Otro" hasta que el cliente amplíe la lista.
+-- Las 7 originales de Hoja5 más 'varios' (usado en el corte diciembre 2026). Las 3 últimas (hidrógeno, de la guía)
+-- se exportan como "Otro" hasta que el cliente amplíe la lista (C3).
 
 create type entidad_emisora as enum (
   'cr','conpes','sspd','mme','upme','creg','mhacienda','mads','anh','gestor_mercado','otro'
@@ -39,6 +39,9 @@ create type tipo_norma as enum (
 );  -- 10 valores del Excel
 create type tipo_documento as enum ('proyecto','definitivo');
 create type efecto as enum ('modifica','adiciona','deroga','ninguno');
+create type tipo_relacion as enum (
+  'modifica','adiciona','deroga','subroga','sustituye','referencia','relacionado'
+);  -- 7 tipos de trazabilidad normativa (US11)
 create type relevancia as enum ('equipo','equipo_publico','ninguna');
 
 -- Pestañas de destino para registros de flujo (la 6.ª pestaña, Proyectos de Ley, lee de la tabla `proyectos_ley`)
@@ -157,9 +160,11 @@ Una fila por ruta de consulta (**17 rutas** inicialmente, según C13).
 | efecto | efecto | el predominante (un solo valor, como la lista del Excel) |
 | normas_afectadas | jsonb | `[{"tipo":"resolucion","numero":"101 120","anio":2026}]` |
 | acciones | jsonb | `[{"tipo":"cierre_comentarios\|plazo_cumplimiento\|socializacion","fecha":"2026-11-30","descripcion":"..."}]` |
-| highlights | jsonb | `{"contexto":"... (opcional)","ideas":[{"etiqueta":"...","texto":"..."}]}` |
+| highlights_raw | text | texto plano legible de los highlights |
+| highlights | jsonb | `{"contexto":"... (opcional)","ideas":[{"etiqueta":"... (nullable)","texto":"...","sub":["..."]}]}` |
 | pestana_destino | pestana_flujo | pestaña propuesta por reglas e IA (una sola) |
 | acto_particular | boolean | el acto resuelve la solicitud de una empresa: se enruta a `actos_particulares`, no se descarta |
+| titulo | text | título corto descriptivo para consulta (p. ej. "Circular UPME 123 de 2026 – …") |
 | titulo_boletin | text | título descriptivo para el boletín, distinto del objeto (FR-036) |
 | texto_redaccion | text | texto narrativo generado cuando `etapa = 'redaccion'` |
 | que_implica | text | (P3) impacto para el lector |
@@ -171,7 +176,7 @@ Una fila por ruta de consulta (**17 rutas** inicialmente, según C13).
 Restricciones e índices:
 - `CHECK ((documento_id IS NOT NULL) <> (proyecto_ley_id IS NOT NULL))`
 - Índices únicos parciales: `(documento_id, etapa, version) WHERE documento_id IS NOT NULL` y `(proyecto_ley_id, etapa, version) WHERE proyecto_ley_id IS NOT NULL`.
-- `CHECK (etapa <> 'analisis' OR proyecto_ley_id IS NOT NULL OR jsonb_array_length(highlights->'ideas') BETWEEN 1 AND 5)` (en triage y redacción no exige `highlights`; en `proyectos_ley` permite párrafo en `contexto`).
+- `CHECK (etapa <> 'analisis' OR (highlights IS NOT NULL AND (coalesce(jsonb_array_length(highlights->'ideas'), 0) >= 1 OR coalesce(length(highlights->>'contexto'), 0) > 0)))` (flexible: permite párrafo narrativo, 1–5 ideas recomendadas o >5 en normas complejas; guía 1–5 aplicada en prompts).
 - Índice sobre `(created_at)` para sumar `costo_usd` del mes actual en el cortacircuitos de gasto.
 
 ### `registros` (editable)
@@ -187,14 +192,21 @@ Se crea al pasar el documento a `pendiente_revision`, pre-diligenciado desde el 
 | tipo_documento | tipo_documento | |
 | numero | text not null | |
 | fecha_emision, fecha_publicacion | date | |
+| corte_mes | text not null | periodo `YYYY-MM` del corte (acumulativo para Balance Normativo Anual 2027) |
+| titulo | text | título descriptivo para consulta ejecutiva (FR-044) |
 | objeto | text | |
 | proposito | text | editable desde la propuesta de IA |
 | motivacion | text | editable desde la propuesta de IA |
 | normas_afectadas | jsonb | editable desde la propuesta de IA |
 | acto_particular | boolean default false | editable por el analista |
-| highlights | jsonb | misma forma; de 1 a 5 ideas |
+| highlights_raw | text | texto plano consolidado |
+| highlights | jsonb | misma forma flexible (`etiqueta` nullable, `texto`, `sub[]`, `contexto`) |
 | efecto | efecto | el predominante (un solo valor, como la lista del Excel) |
-| ubicacion_url | text | URL oficial limpia (nullable en `documento_subido` sin URL externa) |
+| ubicacion_url | text | URL oficial principal limpia (nullable en `documento_subido` o referencia textual) |
+| urls_ubicacion | text[] | URLs adicionales cuando el registro enlaza más de un archivo oficial (ej. Circular + documento técnico) |
+| ubicacion_texto | text | referencia textual cuando no existe URL (ej. `gc_1400_2025.pdf`) |
+| fecha_limite_comentarios | date | fecha límite para comentarios en proyectos regulatorios |
+| estado_consulta | text | estado de la consulta (`abierta`, `cerrada`, `ampliada`, nullable) |
 | acciones | jsonb | |
 | relevancia | relevancia | si es `ninguna`, la UI muestra aviso visible |
 | pestana_destino | pestana_flujo not null | pestaña final, editable (una sola de las 5 de flujo) |
@@ -267,11 +279,17 @@ Es la hoja "Proyectos de Ley" del Excel: no es un flujo mensual sino los proyect
 | servicio | servicio | |
 | actividad | actividad | |
 | objeto | text | título oficial |
-| highlights | jsonb | suele ser un párrafo: `{"contexto":"...", "ideas":[...]}` |
+| highlights_raw | text | texto plano consolidado |
+| highlights | jsonb | párrafo o lista flexible de ideas (`t`, `x`, `sub[]`) |
+| corte_mes | text | periodo `YYYY-MM` de incorporación o última actualización |
 | estado | estado_legislativo | estado en el Congreso |
+| etapa_orden | int | 1 (1.er debate) a 5 (Sanción/Ley), derivado de `estado` para el tablero Kanban |
+| pendiente_ponente | boolean not null default false | derivado de `estado` para tarjeta Kanban |
 | fecha_ultima_actualizacion_cr | date | "Fecha de última actualización en el CR" |
 | efecto | efecto | |
 | ubicacion_url | text | página del Congreso o gaceta |
+| urls_ubicacion | text[] | URLs adicionales si existen |
+| ubicacion_texto | text | referencia textual cuando no hay URL (p. ej. `gc_1400_2025.pdf`) |
 | pistas | jsonb | comisión, legislatura, autor y estado crudo de la fuente |
 | vigente | boolean not null default true | false si fue sancionado, archivado o retirado |
 | estado_revision | estado_documento not null default 'pendiente_revision' | control humano (solo `aprobado` se exporta) |
@@ -292,6 +310,33 @@ Es la hoja "Proyectos de Ley" del Excel: no es un flujo mensual sino los proyect
 | fecha | date |
 | fuente_url | text |
 | created_at | timestamptz |
+
+### `relaciones_normativas` (trazabilidad, US11)
+Solo se registra una relación cuando existe cita textual literal (`evidencia`) en el documento o en los metadatos oficiales de la entidad (BR-012).
+
+| Columna | Tipo | Notas |
+|---|---|---|
+| id | uuid pk | |
+| origen_documento_id | uuid fk → documentos | nullable (exclusivo con `origen_proyecto_ley_id`) |
+| origen_proyecto_ley_id | uuid fk → proyectos_ley | nullable (exclusivo con `origen_documento_id`) |
+| tipo_relacion | tipo_relacion not null | `modifica`, `adiciona`, `deroga`, `subroga`, `sustituye`, `referencia`, `relacionado` |
+| destino_texto | text not null | nombre legible de la norma afectada (p. ej. "Decreto 1076 de 2015") |
+| destino_clave | text | clave normalizada (`tipo-numero-anio`, ej. `decreto-1076-2015`) para enlazar en el grafo |
+| destino_documento_id | uuid fk → documentos | nullable; poblado si el destino existe en `documentos` |
+| destino_proyecto_ley_id | uuid fk → proyectos_ley | nullable; poblado si el destino existe en `proyectos_ley` |
+| detalle | text | alcance específico (artículos, secciones, parágrafos) |
+| campo_fuente | text not null | `Objeto`, `Highlights`, `Texto_Completo`, `Croma_Amendments` o `Manual` |
+| evidencia | text not null | cita textual literal que soporta la relación (obligatoria, BR-012) |
+| detectada_auto | boolean not null default true | `true` si proviene de IA, regex o Croma |
+| revisada | boolean not null default false | `true` tras confirmación o edición humana |
+| revisada_por | uuid fk → perfiles | |
+| created_at, updated_at | timestamptz | |
+
+Restricciones e índices:
+- `CHECK ((origen_documento_id IS NOT NULL) <> (origen_proyecto_ley_id IS NOT NULL))`
+- `CHECK (NOT (destino_documento_id IS NOT NULL AND destino_proyecto_ley_id IS NOT NULL))`
+- `CHECK (length(trim(evidencia)) > 0)`
+- Índices en `(origen_documento_id)`, `(origen_proyecto_ley_id)`, `(destino_clave)` y `(tipo_relacion)`.
 
 ### `comentarios` (P3)
 
@@ -335,7 +380,7 @@ Restricción: `CHECK ((documento_id IS NOT NULL) <> (proyecto_ley_id IS NOT NULL
 
 Restricción en `boletin_items`: `CHECK ((documento_id IS NOT NULL) <> (proyecto_ley_id IS NOT NULL))`.
 
-## 4. Vistas (pestañas del Excel)
+## 4. Vistas (consulta ejecutiva, trazabilidad y pestañas del Excel)
 
 | Vista | Origen y filtro |
 |---|---|
@@ -345,6 +390,11 @@ Restricción en `boletin_items`: `CHECK ((documento_id IS NOT NULL) <> (proyecto
 | Proyectos | `registros` donde `pestana_destino = 'proyectos'` |
 | Actos Administrativos Particular | `registros` donde `pestana_destino = 'actos_particulares'` |
 | Proyectos de Ley | tabla `proyectos_ley` donde `vigente = true` |
+| **Consulta — Inventario normativo** | `registros` aprobados donde `tipo_documento = 'definitivo'` y `acto_particular = false` |
+| **Consulta — Proyectos regulatorios** | `registros` aprobados donde `tipo_documento = 'proyecto'` |
+| **Consulta — Actos particulares** | `registros` aprobados donde `acto_particular = true` |
+| **Trazabilidad — Pendientes de documentar** | `registros`/`proyectos_ley` con `efecto IN ('modifica','adiciona','deroga')` sin fila fuerte en `relaciones_normativas` |
+| **Balance Anual** | agregación por `corte_mes`, `entidad_emisora`, `servicio`, `actividad`, `efecto` y `destino_clave` sobre registros aprobados |
 
 **Regla por defecto propuesta** para rellenar `pestana_destino` (editable; BR-007, a confirmar en C3 y C16): documento en consulta → `proyectos`; acto de una empresa en particular (`acto_particular = true`) → `actos_particulares`; Servicio `todos` o `hidrogeno` (provisional) → `todos`; Energía Eléctrica → `energia`; Gas Combustible, Combustibles Líquidos, Petróleo y Biocombustibles → `gas`.
 
@@ -367,7 +417,8 @@ En `proyectos_ley`, `estado_revision` sigue las transiciones `pendiente_revision
 ## 6. Reglas de validación
 
 - `numero` no nulo; `N/A` si es un proyecto sin numeración (BR-002).
-- De 1 a 5 ideas en `highlights.ideas` para registros de flujo, cada una con etiqueta y texto (BR-004).
+- `highlights` debe contener al menos 1 idea o un `contexto` narrativo no vacío (guía de estilo: 1 a 5 ideas, con etiqueta y sub-viñetas opcionales; BR-004).
+- Toda fila de `relaciones_normativas` exige `evidencia` textual no vacía (BR-012).
 - Advertencias de calidad al aprobar y al editar (FR-033): duplicado por `(entidad_emisora, tipo_norma, numero_norm)`, número que no coincide con la URL o el título, `numero` o `efecto` vacíos, URL con parámetros de seguimiento (se limpian al guardar).
 - Solo `aprobado` es exportable (FR-017), tanto en `registros` (vía `documentos.estado = 'aprobado'`) como en `proyectos_ley` (`estado_revision = 'aprobado'`).
 - `persona_a_cargo` y `aprobado_por` obligatorios para `aprobado`.
@@ -386,6 +437,7 @@ En `proyectos_ley`, `estado_revision` sigue las transiciones `pendiente_revision
 | `runs` | usuarios activos | solo el módulo de pipeline (`service_role`) |
 | `perfiles` | usuarios activos (sin datos sensibles) | admin; cada usuario edita el suyo (sin cambiar rol ni activo) |
 | `proyectos_ley`, `proyecto_ley_historial` | usuarios activos | analistas, director y admin (editar); el historial lo escribe el pipeline (`service_role`) |
+| `relaciones_normativas` | usuarios activos | pipeline (`service_role`) inserta automáticas; analistas, director y admin crean, editan, confirman (`revisada = true`) o eliminan |
 | `comentarios` | usuarios activos | usuarios activos (INSERT); el autor o el director marcan resuelto |
 | `boletines`, `boletin_items` | usuarios activos | analistas, director y admin |
 | Bucket privado `documentos-subidos` | usuarios activos mediante URL firmada | analistas, director y admin (subir) |
@@ -418,7 +470,9 @@ El .xlsx se **construye desde cero** con siete hojas: seis de datos y la hoja de
 | H Objeto | `objeto` (infinitivo) |
 | I Highlights | cada idea como `Etiqueta: texto`, una por línea (con saltos de línea reales) |
 | J Efectos | `efecto` (etiqueta) |
-| K Ubicación | hipervínculo a `ubicacion_url` (sin parámetros de seguimiento) con texto etiqueta, p. ej. "CIRCULAR No. 363 de 2026 CREG". Si `origen_captura = 'documento_subido'` y no hay `ubicacion_url`, enlaza a `https://<APP_BASE_URL>/documentos/<documento_id>` con etiqueta `"Archivo cargado — <archivo_nombre>"` |
+| K Ubicación | hipervínculo a `ubicacion_url` (sin parámetros de seguimiento) con texto etiqueta, p. ej. "CIRCULAR No. 363 de 2026 CREG". Si `origen_captura = 'documento_subido'` y no hay `ubicacion_url`, enlaza a `https://<APP_BASE_URL>/documentos/<documento_id>` con etiqueta `"Archivo cargado — <archivo_nombre>"`. Si solo hay `ubicacion_texto`, escribe ese texto |
+| L Disposición afectada *(opcional §7.2)* | concatenación de `relaciones_normativas.destino_texto` fuertes confirmadas |
+| M Tipo de relación *(opcional §7.2)* | tipo de relación predominante confirmada |
 
 **Proyectos de Ley:** Servicio, Actividad, Tema, Nro. Cámara, Nro. Senado, Fecha de última actualización en el CR, Tipo, Objeto, Highlights, Estado, Efectos, Ubicación; con filas combinadas de grupo (`grupo_tematico`) entre los bloques. Incluye todos los proyectos vigentes con `estado_revision = 'aprobado'`, no solo los del mes.
 
@@ -432,5 +486,6 @@ El .xlsx se **construye desde cero** con siete hojas: seis de datos y la hoja de
 | 2026-11-10 | v2: servicio con los 4 valores del stack, `pestana_destino`, `origen_captura`, `alerta_desfase_fechas`, archivos cargados en Storage, latido y progreso en `runs`; se quita `texto_extraido` |
 | 2026-11-11 | v3: servicio con los 13 valores del Excel, entidades (11), tipos de norma (10), pestaña única de seis valores, servicio, actividad y efecto de valor único, Highlights con etiquetas, `epigrafe` y `numero_norm`, `acto_particular`, nuevas tablas (`proyectos_ley`, historial, `comentarios`, `boletines`), rol `director`, mapeo de exportación |
 | 2026-11-23 | v4: `fuera_de_alcance`; `fuentes.urls_adicionales`, `grupo` y tecnología `descarga`; `documentos`: precisión de fecha, ventana de comentarios, sección de origen, pistas y anexos en jsonb; `origen_captura` pasa a `automatico_programado` |
+| 2026-12-15 | v6.0 (Opción A): añadida tabla `relaciones_normativas` y enum `tipo_relacion` (7 valores); añadido `'varios'` a `actividad`; `highlights` flexibles con `sub[]` y `highlights_raw`; añadidos `corte_mes`, `titulo`, `urls_ubicacion`, `ubicacion_texto`, `fecha_limite_comentarios`, `estado_consulta` en `registros`, y `etapa_orden`/`pendiente_ponente` en `proyectos_ley`; nuevas vistas de consulta ejecutiva, pendientes de documentar y Balance Anual |
 | 2026-12-09 | v5.1: documentado uso de `tecnologia = 'api'` (Croma API) en `fuentes`, metadatos de Croma (`kind`, `gazette`, `amendments`, `croma_act_id`) en `documentos.pistas` y telemetría de cuota (`croma_rate_limit_remaining`) en `runs.detalle` |
 | 2026-12-09 | v5: `analisis_ia` por `etapa_ia` (trazabilidad separada y soporte a `proyectos_ley`); `clave_dedupe` con año y hash seguro para `N/A`; `pestana_flujo` de 5 valores (6.ª pestaña desde `proyectos_ley`); bloqueo parcial de `runs` solo para scraping; añadidos `proposito`, `motivacion`, `normas_afectadas`, `acto_particular` en `registros`; añadidos `estado_revision` y `alerta_cambio_estado` en `proyectos_ley`; `boletines` generalizado con `tipo_producto` y PK en `boletin_items`; bucket `productos-generados`; `fuentes.requiere_actions`; corregida URL en Excel para `documento_subido` y erratas |

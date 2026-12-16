@@ -2,16 +2,16 @@
 
 > Principios no negociables. Toda spec, plan y tarea debe cumplirlos. Si un cambio los contradice, primero se enmienda este documento (ver "Gobernanza").
 
-**Versión:** 1.4.0 · **Ratificada:** 2026-11-04 · **Última enmienda:** 2026-12-09
+**Versión:** 1.5.0 · **Ratificada:** 2026-11-04 · **Última enmienda:** 2026-12-15
 
 ## Contexto
 
-Aplicación web con IA que automatiza la búsqueda, el triage, el análisis inicial y el registro de normativa del sector energético colombiano (electricidad, gas combustible, hidrógeno y combustibles relacionados: petróleo, combustibles líquidos y biocombustibles), siguiendo el procedimiento interno de Control Normativo de la firma cliente. Reemplaza el Excel mensual en SharePoint.
+Aplicación web con IA que automatiza la búsqueda, el triage, el análisis inicial y el registro de normativa del sector energético colombiano (electricidad, gas combustible, hidrógeno y combustibles relacionados: petróleo, combustibles líquidos y biocombustibles), siguiendo el procedimiento interno de Control Normativo de la firma cliente. Reemplaza tanto el Excel mensual en SharePoint como el sitio estático de consulta en Netlify con una plataforma web dinámica, acumulativa y con trazabilidad normativa.
 
 ## Principios
 
 ### I. La IA propone, una persona decide
-Ningún registro sale al Excel, al boletín ni a un cliente sin estado `aprobado` por una persona. La IA solo pre-diligencia.
+Ningún registro sale a la vista de consulta ejecutiva, al Excel, al boletín ni a un cliente sin estado `aprobado` por una persona. La IA solo pre-diligencia y nunca inventa relaciones normativas que no estén respaldadas por evidencia textual en la fuente.
 
 ### II. Recall antes que precisión en el triage
 Perder una norma relevante cuesta más que revisar una de sobra. Ante la duda, la decisión de triage es `dudoso` y el documento pasa a `pendiente_revision` (igual que si el análisis estima relevancia `ninguna`). Nada se borra: lo descartado conserva categoría y motivo, y es restaurable.
@@ -61,4 +61,5 @@ Ver `plan.md`. Cambiar una pieza del stack exige actualizar allí la decisión c
 | Versión | Fecha | Motivo |
 |---|---|---|
 | 1.3.0 | 2026-11-23 | Rutas verificadas, derechos de autor de fuentes (V) |
+| 1.5.0 | 2026-12-15 | Reemplazo integral de Excel + sitio estático Netlify (Opción A); prohibición explícita de inventar relaciones normativas sin cita textual (Principio I) |
 | 1.4.0 | 2026-12-09 | Inclusión de combustibles relacionados en Contexto; trazabilidad por etapa (IV); precisión de bloqueo de scraping vs carga manual (VI); cortacircuitos de gasto en IA (VII, VIII); claridad de `[NEEDS CLARIFICATION]` con defaults provisionales (X) |
