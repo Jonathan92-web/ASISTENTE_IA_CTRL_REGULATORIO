@@ -73,6 +73,7 @@ class ItemCrudo(BaseModel):
     anexos: list[AnexoCrudo] = Field(default_factory=list)
     relaciones_previas: list[RelacionCruda] = Field(default_factory=list)
     destino_tabla: Literal["documentos", "proyectos_ley"] = "documentos"
+    omitir_actualizacion_si_existe: bool = False
 
 
 class Scraper(Protocol):

@@ -155,28 +155,65 @@ def calcular_alerta_desfase_fechas(
     fecha_emision: date | None,
     fecha_publicacion: date | None,
 ) -> bool:
-    """Indica si existe desfase relevante entre emisión y publicación."""
+    """Indica si la publicación cae en un mes o año posterior a la emisión (FR-031, BR-003)."""
     if fecha_emision is None or fecha_publicacion is None:
         return False
-    if (fecha_publicacion.year, fecha_publicacion.month) > (
+    return (fecha_publicacion.year, fecha_publicacion.month) > (
         fecha_emision.year,
         fecha_emision.month,
-    ):
+    )
+
+
+_MARCAS_PLACEHOLDER = ("placeholder", "changeme", "your_", "tu_", "xxx")
+
+
+def _limpiar_secreto_entorno(valor: str) -> str:
+    return valor.strip().strip('"').strip("'")
+
+
+def _es_placeholder(valor: str) -> bool:
+    limpio = valor.strip().lower()
+    if not limpio:
         return True
-    return (fecha_publicacion - fecha_emision).days > 5
+    if limpio.startswith("<") and limpio.endswith(">"):
+        return True
+    return any(marca in limpio for marca in _MARCAS_PLACEHOLDER)
 
 
 def crear_cliente_supabase_pipeline(settings: Settings | None = None) -> Any:
     """Crea un cliente Supabase usando `service_role` exclusivamente para el pipeline."""
     cfg = settings or cargar_configuracion()
-    if not cfg.supabase_url or cfg.supabase_service_role_key is None:
-        raise ValueError(
-            "Faltan SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY para el cliente del pipeline"
-        )
-    return create_client(
-        cfg.supabase_url,
-        cfg.supabase_service_role_key.get_secret_value(),
+    url_raw = cfg.supabase_url or ""
+    key_raw = (
+        cfg.supabase_service_role_key.get_secret_value()
+        if cfg.supabase_service_role_key is not None
+        else ""
     )
+
+    url = _limpiar_secreto_entorno(url_raw)
+    service_key = _limpiar_secreto_entorno(key_raw)
+
+    if _es_placeholder(url) or not url.startswith(("http://", "https://")):
+        raise ValueError(
+            "SUPABASE_URL falta, es un placeholder o no inicia por http(s)://"
+        )
+    if _es_placeholder(service_key):
+        raise ValueError(
+            "SUPABASE_SERVICE_ROLE_KEY falta o contiene un valor placeholder en `.env`"
+        )
+    if service_key.startswith("sb_publishable_"):
+        raise ValueError(
+            "SUPABASE_SERVICE_ROLE_KEY tiene una clave pública (`sb_publishable_...`); "
+            "usa la clave privada `service_role` o `sb_secret_...`"
+        )
+    es_jwt = service_key.startswith("eyJ") and service_key.count(".") == 2
+    if not (es_jwt or service_key.startswith("sb_secret_")):
+        raise ValueError(
+            "SUPABASE_SERVICE_ROLE_KEY no tiene formato válido de `service_role` "
+            "(JWT `eyJ...` o `sb_secret_...`). Verifica espacios o comillas en `.env`"
+        )
+
+    return create_client(url, service_key)
 
 
 def _hash_item(item: ItemCrudo, url_limpia: str | None, clave_dedupe: str) -> str:
@@ -256,6 +293,12 @@ def upsert_documento(
 
     existente = consulta.data[0]
     registro_id = str(existente["id"])
+    if item.omitir_actualizacion_si_existe:
+        return ResultadoUpsert(
+            accion="sin_cambios",
+            registro_id=registro_id,
+            clave_dedupe=clave,
+        )
     if existente.get("contenido_hash") == hash_actual:
         return ResultadoUpsert(
             accion="sin_cambios",
@@ -268,6 +311,8 @@ def upsert_documento(
         for k, v in payload.items()
         if k not in {"fuente_id", "origen_captura", "clave_dedupe"}
     }
+    if existente.get("estado") == "aprobado":
+        payload_actualizacion.pop("estado", None)
     client.table("documentos").update(payload_actualizacion).eq(
         "id", existente["id"]
     ).execute()

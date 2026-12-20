@@ -159,6 +159,8 @@ class CromaClient:
         issued_from: str | None = None,
         issued_to: str | None = None,
         query: str | None = None,
+        page: int | None = None,
+        per_page: int | None = None,
         limit: int | None = None,
         offset: int | None = None,
         **extra: Any,
@@ -170,6 +172,8 @@ class CromaClient:
             "issued_from": issued_from,
             "issued_to": issued_to,
             "query": query,
+            "page": page,
+            "per_page": per_page,
             "limit": limit,
             "offset": offset,
             **extra,
@@ -185,10 +189,16 @@ class CromaClient:
         limit: int = 200000,
     ) -> RespuestaCroma:
         """Consulta `/co/creg/act/v1` para obtener texto, anexos y enmiendas."""
-        return self.post(
-            "/co/creg/act/v1",
-            {"id": act_id, "offset": offset, "limit": limit},
-        )
+        act_id_limpio = act_id.strip() if isinstance(act_id, str) else ""
+        if not act_id_limpio:
+            raise ValueError("act_id es obligatorio y no puede estar vacío")
+
+        payload: dict[str, Any] = {"act_id": act_id_limpio}
+        if offset != 0 or limit != 200000:
+            payload["offset"] = offset
+            payload["limit"] = limit
+
+        return self.post("/co/creg/act/v1", payload)
 
     def buscar_gaceta_congreso(
         self,
@@ -198,6 +208,8 @@ class CromaClient:
         published_to: str | None = None,
         chamber: str | None = None,
         kind: str | None = None,
+        page: int | None = None,
+        per_page: int | None = None,
         limit: int | None = None,
         offset: int | None = None,
         **extra: Any,
@@ -209,6 +221,8 @@ class CromaClient:
             "published_to": published_to,
             "chamber": chamber,
             "kind": kind,
+            "page": page,
+            "per_page": per_page,
             "limit": limit,
             "offset": offset,
             **extra,

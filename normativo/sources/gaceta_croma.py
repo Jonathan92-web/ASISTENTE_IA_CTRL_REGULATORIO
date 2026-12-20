@@ -9,14 +9,12 @@ from typing import Any
 from normativo.sources.base import ItemCrudo
 from normativo.sources.croma_client import RespuestaCroma
 
+PER_PAGE_GACETA = 50
+
 TERMINOS_ENERGETICOS_GACETA: tuple[str, ...] = (
-    "energía eléctrica",
-    "gas natural",
-    "GLP",
+    "energía",
+    "gas",
     "hidrógeno",
-    "CREG",
-    "UPME",
-    "tarifas energía",
 )
 
 _PALABRAS_CLAVE_FILTRO: tuple[str, ...] = (
@@ -82,8 +80,10 @@ class ScraperGacetaCroma:
             return self._croma.buscar_gaceta_congreso(
                 query=query,
                 published_from=published_from,
+                page=1,
+                per_page=PER_PAGE_GACETA,
             )
-        payload: dict[str, Any] = {"query": query}
+        payload: dict[str, Any] = {"query": query, "page": 1, "per_page": PER_PAGE_GACETA}
         if published_from is not None:
             payload["published_from"] = published_from
         return self._croma.post("/co/imprenta/gaceta-documents-search/v1", payload)

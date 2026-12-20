@@ -8,7 +8,7 @@ import sys
 from collections.abc import Sequence
 from datetime import date
 
-from normativo.pipeline.runner import ejecutar_ingesta
+from normativo.pipeline.runner import ejecutar_ingesta, procesar_documentos_nuevos
 
 
 def _parsear_fecha(valor: str) -> date:
@@ -49,6 +49,22 @@ def construir_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Ejecuta los scrapers sin escribir en base de datos.",
     )
+
+    procesar_parser = subparsers.add_parser(
+        "procesar",
+        help="Ejecuta triage, análisis, trazabilidad y pre-registro sobre documentos nuevos.",
+    )
+    procesar_parser.add_argument(
+        "--limite",
+        type=int,
+        default=20,
+        help="Cantidad máxima de documentos nuevos a procesar en el lote.",
+    )
+    procesar_parser.add_argument(
+        "--solo-triage",
+        action="store_true",
+        help="Ejecuta únicamente la etapa de triage sin pasar a análisis completo.",
+    )
     return parser
 
 
@@ -68,6 +84,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         errores = int(resultado.get("errores", 0))
         procesadas = int(resultado.get("fuentes_procesadas", 0))
         return 1 if errores > 0 and procesadas == errores else 0
+
+    if args.comando == "procesar":
+        resultado = procesar_documentos_nuevos(
+            limite=int(args.limite),
+            solo_triage=bool(args.solo_triage),
+        )
+        print(json.dumps(resultado, ensure_ascii=False, indent=2))
+        errores = int(resultado.get("errores", 0))
+        procesados = int(resultado.get("procesados", 0))
+        return 1 if errores > 0 and procesados == 0 else 0
 
     return 2
 

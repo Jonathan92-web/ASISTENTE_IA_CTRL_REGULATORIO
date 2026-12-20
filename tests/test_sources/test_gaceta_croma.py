@@ -17,7 +17,11 @@ def test_gaceta_croma_filtra_energeticos_deduplica_y_enruta_a_proyectos_ley() ->
     raw = json.loads((FIXTURES / "croma_gaceta_search.json").read_text(encoding="utf-8"))
 
     class _ClienteGacetaFalso:
-        def buscar_gaceta_congreso(self, **_kwargs: Any) -> RespuestaCroma:
+        def __init__(self) -> None:
+            self.llamadas: list[dict[str, Any]] = []
+
+        def buscar_gaceta_congreso(self, **kwargs: Any) -> RespuestaCroma:
+            self.llamadas.append(kwargs)
             return RespuestaCroma(
                 data=raw["data"],
                 telemetria=TelemetriaCroma(
@@ -28,8 +32,13 @@ def test_gaceta_croma_filtra_energeticos_deduplica_y_enruta_a_proyectos_ley() ->
                 ),
             )
 
-    scraper = ScraperGacetaCroma(_ClienteGacetaFalso())
+    cliente = _ClienteGacetaFalso()
+    scraper = ScraperGacetaCroma(cliente)
     items = scraper.listar(desde=date(2026, 12, 1))
+
+    assert len(cliente.llamadas) <= 3
+    assert all(ll.get("per_page") == 50 for ll in cliente.llamadas)
+    assert all(ll.get("published_from") == "2026-12-01" for ll in cliente.llamadas)
 
     # El 88445 (tránsito) se descarta por filtro energético y el 88440 duplicado se deduplica
     assert len(items) == 1

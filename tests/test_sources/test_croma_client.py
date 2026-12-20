@@ -88,3 +88,33 @@ def test_croma_client_lanza_error_cuota_agotada_en_402() -> None:
     with CromaClient(api_key="test-croma-key", http_client=http_client) as cliente:
         with pytest.raises(CromaCuotaAgotadaError):
             cliente.buscar_actos_creg(kind="resolution", year=2026)
+
+
+def test_croma_client_obtener_acto_envia_act_id_exacto() -> None:
+    detalle_fixture = _cargar_fixture("croma_creg_act_detalle.json")
+    cuerpos_enviados: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/co/creg/act/v1"
+        cuerpos_enviados.append(json.loads(request.content.decode("utf-8")))
+        return httpx.Response(
+            status_code=200,
+            json=detalle_fixture,
+            headers={"X-RateLimit-Remaining": "1200", "X-Cache": "MISS"},
+        )
+
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+    with CromaClient(api_key="test-croma-key", http_client=http_client) as cliente:
+        resp = cliente.obtener_acto_creg("resolucion_101-147_2026")
+
+    assert cuerpos_enviados == [{"act_id": "resolucion_101-147_2026"}]
+    assert resp.data["found"] is True
+
+
+def test_croma_client_obtener_acto_rechaza_act_id_vacio() -> None:
+    http_client = httpx.Client(
+        transport=httpx.MockTransport(lambda _r: httpx.Response(200, json={"data": {}}))
+    )
+    with CromaClient(api_key="test-croma-key", http_client=http_client) as cliente:
+        with pytest.raises(ValueError, match="act_id"):
+            cliente.obtener_acto_creg("   ")

@@ -5,15 +5,20 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
+import pytest
+from pydantic import SecretStr
+
+from normativo.config import Settings
 from normativo.db import (
     ResultadoUpsert,
     calcular_alerta_desfase_fechas,
     calcular_clave_dedupe,
+    crear_cliente_supabase_pipeline,
     limpiar_url,
     normalizar_numero,
     upsert_documento,
 )
-from normativo.sources.base import ItemCrudo
+from normativo.sources.base import AnexoCrudo, ItemCrudo
 
 
 class _RespuestaFake:
@@ -128,8 +133,11 @@ def test_calcular_clave_dedupe_sin_colisiones() -> None:
 
 
 def test_calcular_alerta_desfase_fechas() -> None:
-    assert calcular_alerta_desfase_fechas(date(2026, 12, 1), date(2026, 12, 10)) is True
-    assert calcular_alerta_desfase_fechas(date(2026, 12, 8), date(2026, 12, 10)) is False
+    assert calcular_alerta_desfase_fechas(date(2026, 11, 20), date(2026, 11, 24)) is False
+    assert calcular_alerta_desfase_fechas(date(2026, 12, 1), date(2026, 12, 10)) is False
+    assert calcular_alerta_desfase_fechas(date(2026, 11, 30), date(2026, 12, 1)) is True
+    assert calcular_alerta_desfase_fechas(date(2026, 7, 31), date(2026, 9, 16)) is True
+    assert calcular_alerta_desfase_fechas(date(2025, 12, 31), date(2026, 1, 1)) is True
     assert calcular_alerta_desfase_fechas(None, date(2026, 12, 10)) is False
 
 
@@ -161,3 +169,99 @@ def test_upsert_documento_nuevo_idempotente_y_modificado() -> None:
     res3 = upsert_documento(sb, item_modificado, origen_captura="automatico_programado")
     assert res3.accion == "modificado"
     assert len(sb.filas_documentos) == 1
+
+
+def test_upsert_documento_omite_actualizacion_cuando_bandera_activa() -> None:
+    sb = _SupabaseFake()
+    anexo_original = AnexoCrudo(
+        tipo="memoria_justificativa",
+        nombre="Documento_CREG_901_474_2026.pdf",
+        url="https://gestornormativo.creg.gov.co/docs/doc_901_474.pdf",
+        formato="pdf",
+        bytes_size=12345,
+    )
+    item_inicial = ItemCrudo(
+        fuente_id="creg",
+        entidad_emisora="CREG",
+        tipo_norma="Resolución",
+        tipo_documento="definitivo",
+        numero="101 147",
+        epigrafe="Por la cual se modifica la remuneración",
+        fecha_emision=date(2026, 12, 1),
+        fecha_publicacion=date(2026, 12, 10),
+        url_ubicacion="https://gestornormativo.creg.gov.co/docs/res_101_147.htm",
+        texto_limpio="Texto largo v1",
+        anexos=[anexo_original],
+        pistas={
+            "croma_id": "creg:resolution:101_147_2026",
+            "source_modified_at": "2026-12-10T10:00:00Z",
+        },
+    )
+
+    res1 = upsert_documento(sb, item_inicial, origen_captura="automatico_programado")
+    assert res1.accion == "nuevo"
+    hash_original = sb.filas_documentos[0]["contenido_hash"]
+    anexos_originales = list(sb.filas_documentos[0]["anexos"])
+    pistas_originales = dict(sb.filas_documentos[0]["pistas"])
+
+    item_resumen = item_inicial.model_copy(
+        update={
+            "texto_limpio": None,
+            "anexos": [],
+            "omitir_actualizacion_si_existe": True,
+        }
+    )
+    res2 = upsert_documento(
+        sb,
+        item_resumen,
+        origen_captura="automatico_programado",
+        contenido_hash=None,
+    )
+    assert res2.accion == "sin_cambios"
+    assert res2.registro_id == res1.registro_id
+    fila = sb.filas_documentos[0]
+    assert fila["contenido_hash"] == hash_original
+    assert fila["anexos"] == anexos_originales
+    assert fila["pistas"] == pistas_originales
+    assert fila["estado"] == "nuevo"
+
+
+def test_crear_cliente_supabase_limpia_comillas_y_valida_clave(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    capturado: dict[str, str] = {}
+
+    def _fake_create_client(url: str, key: str) -> str:
+        capturado["url"] = url
+        capturado["key"] = key
+        return "cliente-ok"
+
+    monkeypatch.setattr("normativo.db.create_client", _fake_create_client)
+
+    jwt_demo = "eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.sig"
+    settings_ok = Settings(
+        _env_file=None,
+        supabase_url=' "https://demo.supabase.co" ',
+        supabase_service_role_key=SecretStr(f" '{jwt_demo}' "),
+    )
+    assert crear_cliente_supabase_pipeline(settings_ok) == "cliente-ok"
+    assert capturado["url"] == "https://demo.supabase.co"
+    assert capturado["key"] == "eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.sig"
+
+    with pytest.raises(ValueError, match="sb_publishable_"):
+        crear_cliente_supabase_pipeline(
+            Settings(
+                _env_file=None,
+                supabase_url="https://demo.supabase.co",
+                supabase_service_role_key=SecretStr("sb_publishable_123456"),
+            )
+        )
+
+    with pytest.raises(ValueError, match="placeholder"):
+        crear_cliente_supabase_pipeline(
+            Settings(
+                _env_file=None,
+                supabase_url="https://demo.supabase.co",
+                supabase_service_role_key=SecretStr("<TU_SERVICE_ROLE_KEY>"),
+            )
+        )

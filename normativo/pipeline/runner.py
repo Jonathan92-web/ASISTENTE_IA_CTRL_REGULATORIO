@@ -68,15 +68,48 @@ def obtener_fecha_desde_recuperacion(
     return max(fechas) if fechas else None
 
 
+def _cargar_actos_creg_existentes(client: Any | None) -> dict[str, str | None]:
+    """Carga en lote `croma_id -> source_modified_at` de documentos CREG ya persistidos."""
+    if client is None:
+        return {}
+    resp = (
+        client.table("documentos")
+        .select("pistas")
+        .eq("entidad_emisora", "creg")
+        .execute()
+    )
+    existentes: dict[str, str | None] = {}
+    for fila in resp.data or []:
+        if not isinstance(fila, dict):
+            continue
+        pistas = fila.get("pistas")
+        if not isinstance(pistas, dict):
+            continue
+        croma_id = pistas.get("croma_act_id") or pistas.get("croma_id")
+        if isinstance(croma_id, str) and croma_id.strip():
+            mod = pistas.get("source_modified_at")
+            existentes[croma_id.strip()] = str(mod) if mod is not None else None
+    return existentes
+
+
 def _construir_scrapers(
     *,
     grupo_fuente: str | None,
     croma: CromaClient | None,
+    actos_creg_existentes: dict[str, str | None] | None = None,
+    max_detalles_creg: int | None = None,
 ) -> list[Scraper]:
     disponibles: list[Scraper] = []
     respaldo_creg = ScraperCregHtml()
     if croma is not None:
-        disponibles.append(ScraperCregCroma(croma, respaldo_html=respaldo_creg))
+        disponibles.append(
+            ScraperCregCroma(
+                croma,
+                respaldo_html=respaldo_creg,
+                actos_existentes=actos_creg_existentes,
+                max_detalles=max_detalles_creg,
+            )
+        )
         disponibles.append(ScraperGacetaCroma(croma))
     else:
         disponibles.append(respaldo_creg)
@@ -142,8 +175,17 @@ def ejecutar_ingesta(
     errores_detalle: list[dict[str, str]] = []
 
     try:
-        scrapers = _construir_scrapers(grupo_fuente=grupo_fuente, croma=croma_activo)
+        actos_existentes = _cargar_actos_creg_existentes(sb)
+        scrapers = _construir_scrapers(
+            grupo_fuente=grupo_fuente,
+            croma=croma_activo,
+            actos_creg_existentes=actos_existentes,
+            max_detalles_creg=1 if dry_run else None,
+        )
         fecha_desde = obtener_fecha_desde_recuperacion(sb, desde_explicito=desde)
+        origen_captura = (
+            "automatico_programado" if disparador == "cron_programado" else disparador
+        )
 
         if not dry_run and sb is not None:
             run_id = adquirir_bloqueo_corrida(
@@ -157,17 +199,20 @@ def ejecutar_ingesta(
                 items = scraper.listar(desde=fecha_desde)
                 capturados += len(items)
                 for item in items:
-                    insumo = preparar_insumo(item)
+                    contenido_hash: str | None = None
+                    if not item.omitir_actualizacion_si_existe:
+                        insumo = preparar_insumo(item)
+                        contenido_hash = insumo.contenido_hash
                     if dry_run or sb is None:
                         continue
                     if item.destino_tabla == "proyectos_ley":
-                        res = upsert_proyecto_ley(sb, item, origen_captura=disparador)
+                        res = upsert_proyecto_ley(sb, item, origen_captura=origen_captura)
                     else:
                         res = upsert_documento(
                             sb,
                             item,
-                            origen_captura=disparador,
-                            contenido_hash=insumo.contenido_hash,
+                            origen_captura=origen_captura,
+                            contenido_hash=contenido_hash,
                         )
                     if res.accion == "nuevo":
                         nuevos += 1
@@ -226,3 +271,232 @@ def ejecutar_ingesta(
     finally:
         if croma_propio and croma_activo is not None:
             croma_activo.close()
+
+
+def _sumar_metricas_ia_documentos(sb: Any, doc_ids: list[str]) -> tuple[int, int, float]:
+    """Suma tokens de entrada/salida y costo USD de `analisis_ia` para un conjunto de IDs."""
+    if not doc_ids:
+        return 0, 0, 0.0
+    tokens_entrada = 0
+    tokens_salida = 0
+    costo_usd = 0.0
+    tabla = sb.table("analisis_ia")
+    ids_set = set(doc_ids)
+    try:
+        resp = tabla.select("documento_id,tokens_entrada,tokens_salida,costo_usd").in_(
+            "documento_id", doc_ids
+        ).execute()
+        filas = resp.data or []
+    except AttributeError:
+        filas = []
+        for doc_id in ids_set:
+            resp = (
+                tabla.select("documento_id,tokens_entrada,tokens_salida,costo_usd")
+                .eq("documento_id", doc_id)
+                .execute()
+            )
+            filas.extend(resp.data or [])
+
+    for fila in filas:
+        if not isinstance(fila, dict):
+            continue
+        if fila.get("documento_id") not in ids_set:
+            continue
+        tokens_entrada += int(fila.get("tokens_entrada") or 0)
+        tokens_salida += int(fila.get("tokens_salida") or 0)
+        costo_usd += float(fila.get("costo_usd") or 0.0)
+    return tokens_entrada, tokens_salida, round(costo_usd, 6)
+
+
+def procesar_documentos_nuevos(
+    *,
+    limite: int = 20,
+    solo_triage: bool = False,
+    client: Any | None = None,
+    cliente_ia: Any | None = None,
+    genai_client: Any | None = None,
+    croma: Any | None = None,
+    settings: Any | None = None,
+) -> dict[str, Any]:
+    """Procesa documentos en `estado='nuevo'`: triage, análisis, trazabilidad y registro."""
+    from normativo.ia.cliente import PresupuestoIAAgotadoError
+    from normativo.ia.esquemas import CategoriaExclusion, EstadoDocumento, TriageDecision
+    from normativo.pipeline.analisis import ejecutar_analisis_documento
+    from normativo.pipeline.entrada import (
+        construir_texto_para_ia,
+        construir_texto_triage,
+        extraer_pdfs_para_ia,
+        preparar_entrada,
+    )
+    from normativo.pipeline.registro import (
+        crear_o_actualizar_registro_pendiente,
+        persistir_descarte,
+    )
+    from normativo.pipeline.trazabilidad import (
+        detectar_relaciones_regex,
+        extraer_relaciones_croma,
+        fusionar_relaciones,
+        persistir_relaciones_normativas,
+    )
+    from normativo.pipeline.triage import ejecutar_triage_documento
+
+    sb = client if client is not None else crear_cliente_supabase_pipeline()
+    cfg = settings or cargar_configuracion()
+
+    croma_propio = False
+    croma_activo = croma
+    if croma_activo is None:
+        croma_key = getattr(cfg, "croma_api_key", None)
+        if croma_key is not None and croma_key.get_secret_value():
+            croma_activo = CromaClient(croma_key.get_secret_value())
+            croma_propio = True
+
+    respuesta = (
+        sb.table("documentos")
+        .select("*")
+        .eq("estado", EstadoDocumento.nuevo.value)
+        .limit(max(int(limite), 0))
+        .execute()
+    )
+    documentos = list(respuesta.data or [])
+
+    procesados = 0
+    descartados = 0
+    pendientes_revision = 0
+    relaciones_detectadas = 0
+    cortacircuitos_activado = False
+    errores = 0
+    errores_detalle: list[dict[str, str]] = []
+    docs_procesados_ids: list[str] = []
+
+    permitir_http = croma is None and client is None
+
+    try:
+        for doc in documentos:
+            doc_id = str(doc.get("id") or "")
+            try:
+                insumo = preparar_entrada(
+                    doc,
+                    croma=croma_activo,
+                    sb_client=sb,
+                    permitir_http=permitir_http,
+                )
+                doc_enriquecido = dict(doc)
+                if insumo.titulo_completo and len(insumo.titulo_completo) > len(
+                    str(doc_enriquecido.get("epigrafe") or "")
+                ):
+                    doc_enriquecido["epigrafe"] = insumo.titulo_completo
+                if insumo.amendments_croma:
+                    pistas_actuales = (
+                        dict(doc_enriquecido["pistas"])
+                        if isinstance(doc_enriquecido.get("pistas"), dict)
+                        else {}
+                    )
+                    if not pistas_actuales.get("amendments"):
+                        pistas_actuales["amendments"] = insumo.amendments_croma
+                        doc_enriquecido["pistas"] = pistas_actuales
+
+                texto_triage = construir_texto_triage(insumo)
+                texto_ia = construir_texto_para_ia(insumo)
+                pdfs = extraer_pdfs_para_ia(insumo)
+                adjuntos_ia = [(pdf, "application/pdf") for pdf in pdfs] if pdfs else None
+                adjuntos_triage = None if texto_triage else adjuntos_ia
+
+                triage = ejecutar_triage_documento(
+                    doc_enriquecido,
+                    sb_client=sb,
+                    genai_client=genai_client,
+                    cliente_ia=cliente_ia,
+                    settings=cfg,
+                    texto=texto_triage,
+                    adjuntos=adjuntos_triage,
+                )
+                procesados += 1
+                docs_procesados_ids.append(doc_id)
+
+                if triage.decision == TriageDecision.excluir:
+                    persistir_descarte(
+                        sb,
+                        doc_id,
+                        categoria=triage.categoria or CategoriaExclusion.otro,
+                        motivo=triage.motivo,
+                    )
+                    descartados += 1
+                    continue
+
+                if solo_triage:
+                    continue
+
+                analisis = ejecutar_analisis_documento(
+                    doc_enriquecido,
+                    sb_client=sb,
+                    genai_client=genai_client,
+                    cliente_ia=cliente_ia,
+                    settings=cfg,
+                    croma=croma_activo,
+                    texto=texto_ia,
+                    adjuntos=adjuntos_ia,
+                )
+
+                pistas_raw = doc_enriquecido.get("pistas")
+                pistas: dict[str, Any] = pistas_raw if isinstance(pistas_raw, dict) else {}
+                rel_croma = extraer_relaciones_croma(pistas)
+                texto_fuente = "\n".join(
+                    parte
+                    for parte in (
+                        analisis.highlights_raw,
+                        analisis.objeto,
+                        doc_enriquecido.get("epigrafe"),
+                    )
+                    if isinstance(parte, str) and parte.strip()
+                )
+                rel_regex = detectar_relaciones_regex(texto_fuente, campo_fuente="Highlights")
+                rel_fusionadas = fusionar_relaciones(
+                    rel_croma,
+                    list(analisis.relaciones),
+                    rel_regex,
+                )
+                if rel_fusionadas:
+                    persistir_relaciones_normativas(
+                        sb,
+                        origen_documento_id=doc_id,
+                        relaciones=rel_fusionadas,
+                    )
+                    relaciones_detectadas += len(rel_fusionadas)
+
+                crear_o_actualizar_registro_pendiente(sb, doc_enriquecido, analisis)
+                pendientes_revision += 1
+            except PresupuestoIAAgotadoError:
+                cortacircuitos_activado = True
+                break
+            except Exception as exc:  # noqa: BLE001
+                errores += 1
+                errores_detalle.append({"documento_id": doc_id, "error": str(exc)})
+                if doc_id:
+                    (
+                        sb.table("documentos")
+                        .update({"estado": EstadoDocumento.error.value})
+                        .eq("id", doc_id)
+                        .execute()
+                    )
+    finally:
+        if croma_propio and croma_activo is not None:
+            croma_activo.close()
+
+    tokens_entrada, tokens_salida, costo_usd = _sumar_metricas_ia_documentos(
+        sb, docs_procesados_ids
+    )
+
+    return {
+        "procesados": procesados,
+        "descartados": descartados,
+        "pendientes_revision": pendientes_revision,
+        "solo_triage": bool(solo_triage),
+        "relaciones_detectadas": relaciones_detectadas,
+        "tokens_entrada": tokens_entrada,
+        "tokens_salida": tokens_salida,
+        "costo_usd": costo_usd,
+        "cortacircuitos_activado": cortacircuitos_activado,
+        "errores": errores,
+        "errores_detalle": errores_detalle,
+    }
