@@ -216,6 +216,54 @@ def crear_cliente_supabase_pipeline(settings: Settings | None = None) -> Any:
     return create_client(url, service_key)
 
 
+def crear_cliente_supabase_usuario(
+    settings: Settings | None = None,
+    *,
+    access_token: str | None = None,
+    refresh_token: str | None = None,
+) -> Any:
+    """Crea un cliente Supabase con `SUPABASE_ANON_KEY` respetando RLS por sesión de usuario."""
+    cfg = settings or cargar_configuracion()
+    url_raw = cfg.supabase_url or ""
+    key_raw = (
+        cfg.supabase_anon_key.get_secret_value()
+        if cfg.supabase_anon_key is not None
+        else ""
+    )
+
+    url = _limpiar_secreto_entorno(url_raw)
+    anon_key = _limpiar_secreto_entorno(key_raw)
+
+    if _es_placeholder(url) or not url.startswith(("http://", "https://")):
+        raise ValueError(
+            "SUPABASE_URL falta, es un placeholder o no inicia por http(s)://"
+        )
+    if _es_placeholder(anon_key):
+        raise ValueError(
+            "SUPABASE_ANON_KEY falta o contiene un valor placeholder en `.env`"
+        )
+    if anon_key.startswith("sb_secret_"):
+        raise ValueError(
+            "SUPABASE_ANON_KEY contiene una clave privada (`sb_secret_...`); "
+            "usa la clave pública `anon` o `sb_publishable_...`"
+        )
+
+    client = create_client(url, anon_key)
+    token = _limpiar_secreto_entorno(access_token) if access_token else ""
+    refresh = _limpiar_secreto_entorno(refresh_token) if refresh_token else ""
+
+    if token:
+        postgrest = getattr(client, "postgrest", None)
+        if postgrest is not None and hasattr(postgrest, "auth"):
+            postgrest.auth(token)
+        if refresh:
+            auth = getattr(client, "auth", None)
+            if auth is not None and hasattr(auth, "set_session"):
+                auth.set_session(token, refresh)
+
+    return client
+
+
 def _hash_item(item: ItemCrudo, url_limpia: str | None, clave_dedupe: str) -> str:
     base = item.texto_limpio or item.epigrafe or url_limpia or clave_dedupe
     return hashlib.sha256(base.encode("utf-8")).hexdigest()

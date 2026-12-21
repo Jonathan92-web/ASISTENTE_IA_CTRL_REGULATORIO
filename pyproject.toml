@@ -18,6 +18,11 @@ dependencies = [
     "openpyxl",
 ]
 
+[project.optional-dependencies]
+web = [
+    "reflex",
+]
+
 [dependency-groups]
 dev = [
     "pytest",
@@ -28,12 +33,12 @@ dev = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["normativo"]
+packages = ["normativo", "normativo_web"]
 
 [tool.ruff]
 target-version = "py311"
 line-length = 100
-extend-exclude = [".agents"]
+extend-exclude = [".agents", ".web"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]

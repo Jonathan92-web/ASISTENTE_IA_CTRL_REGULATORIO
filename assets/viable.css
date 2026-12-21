@@ -1,0 +1,233 @@
+/* Sistema de Diseño Corporativo VIABLE Consultores — Control Normativo */
+/* Fuente única de verdad: DESIGN.md */
+
+:root {
+  --viable-navy: #00293F;
+  --viable-navy-deep: #001B2B;
+  --viable-navy-hover: #003A59;
+  --viable-orange: #FF7D05;
+  --viable-orange-text: #B85000;
+  --viable-sky: #E3F0F8;
+  --viable-border: #D8E2EA;
+  --viable-input-border: #64748B;
+}
+
+body {
+  background-color: #F4F8FB;
+  color: #00293F;
+  font-family: 'Geist', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  margin: 0;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-serif {
+  font-family: 'Newsreader', Georgia, serif;
+}
+
+.font-mono {
+  font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.viable-page-title {
+  font-family: 'Newsreader', Georgia, serif;
+  font-size: clamp(1.5rem, 1.15rem + 1.1vw, 2.125rem);
+  line-height: 1.2;
+  font-weight: 600;
+}
+
+.viable-input {
+  min-height: 48px;
+  border: 1.5px solid #64748B;
+  border-radius: 0.75rem;
+  font-size: max(1rem, 1em);
+  background-color: #FFFFFF;
+  color: #00293F;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+@media (pointer: coarse) {
+  .viable-input {
+    min-height: 52px;
+  }
+}
+
+.viable-input:focus-visible,
+:focus-visible {
+  outline: 3px solid #FF7D05;
+  outline-offset: 2px;
+}
+
+/* Skip link accesible para teclado y lectores de pantalla */
+.skip-link {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.skip-link:focus-visible {
+  position: fixed;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 100;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0.75rem 1.25rem;
+  overflow: visible;
+  clip: auto;
+  white-space: normal;
+  border-radius: 9999px;
+  background-color: #00293F;
+  color: #FFFFFF;
+  font-weight: 600;
+  box-shadow: 0 10px 25px -5px rgba(0, 27, 43, 0.35);
+}
+
+/* Contenedor principal con Container Queries */
+.workspace-container {
+  container-type: inline-size;
+}
+
+.scorecard-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+@container (min-width: 36rem) {
+  .scorecard-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 64rem) {
+  .scorecard-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* Tabla responsiva con cabecera sticky #00293F y apilado en tarjetas < 40rem */
+.table-wrapper {
+  container-type: inline-size;
+  overflow-x: auto;
+}
+
+.viable-responsive-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.viable-responsive-table thead {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background-color: #00293F;
+  color: #FFFFFF;
+}
+
+.viable-responsive-table thead th {
+  background-color: #00293F;
+  color: #FFFFFF;
+  font-size: 0.6875rem;
+  line-height: 1rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  text-align: left;
+  padding: 0.75rem 1rem;
+  white-space: nowrap;
+}
+
+.viable-responsive-table tbody td,
+.viable-responsive-table tbody th {
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid #D8E2EA;
+  vertical-align: top;
+}
+
+.viable-responsive-table tbody th {
+  position: sticky;
+  left: 0;
+  background-color: #FFFFFF;
+  border-right: 1px solid #F1F5F9;
+  font-weight: 700;
+  color: #00293F;
+}
+
+.viable-responsive-table tbody tr:hover {
+  background-color: #F9FCFE;
+}
+
+.viable-responsive-table tbody tr:hover th {
+  background-color: #F9FCFE;
+}
+
+@container (max-width: 39.999rem) {
+  .viable-responsive-table thead {
+    display: none;
+  }
+
+  .viable-responsive-table,
+  .viable-responsive-table tbody,
+  .viable-responsive-table tr,
+  .viable-responsive-table td,
+  .viable-responsive-table th {
+    display: block;
+    width: 100%;
+  }
+
+  .viable-responsive-table tbody tr {
+    border: 1px solid #D8E2EA;
+    border-radius: 1rem;
+    overflow: hidden;
+    margin-bottom: 1rem;
+    background-color: #FFFFFF;
+  }
+
+  .viable-responsive-table tbody th {
+    position: static;
+    background-color: #EDF5FA;
+    border-right: none;
+    border-bottom: 1px solid #D8E2EA;
+    padding: 0.75rem 1rem;
+  }
+
+  .viable-responsive-table tbody td {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 0.75rem;
+    padding: 0.625rem 1rem;
+    border-bottom: 1px solid #F1F5F9;
+  }
+
+  .viable-responsive-table tbody td:last-child {
+    border-bottom: none;
+  }
+
+  .viable-responsive-table tbody td::before {
+    content: attr(data-label) ": ";
+    font-weight: 600;
+    color: #334155;
+    flex-shrink: 0;
+  }
+}
+
+@media (forced-colors: active) {
+  [aria-current="page"] {
+    outline: 2px solid Highlight;
+    border-left: 4px solid Highlight;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
