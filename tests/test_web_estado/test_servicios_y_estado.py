@@ -575,7 +575,7 @@ def test_inicio_state_importable_para_dashboard() -> None:
     assert InicioState is not None
 
 
-def test_documentos_state_conserva_filtros_al_abrir_y_cerrar_ficha() -> None:
+async def test_documentos_state_conserva_filtros_al_abrir_y_cerrar_ficha() -> None:
     from normativo_web.estado.documentos import DocumentosState
 
     estado = DocumentosState(_reflex_internal_init=True)
@@ -585,7 +585,7 @@ def test_documentos_state_conserva_filtros_al_abrir_y_cerrar_ficha() -> None:
     estado.ficha_abierta = False
     estado.documento_seleccionado_id = ""
 
-    estado.abrir_ficha("doc-1")
+    await estado.abrir_ficha("doc-1")
     assert estado.ficha_abierta is True
     assert estado.documento_seleccionado_id == "doc-1"
     assert estado.filtro_entidad == "creg"
@@ -597,3 +597,160 @@ def test_documentos_state_conserva_filtros_al_abrir_y_cerrar_ficha() -> None:
     assert estado.filtro_entidad == "creg"
     assert estado.filtro_servicio == "energia_general"
     assert estado.filtro_busqueda == "tarifa"
+
+
+def test_crear_cliente_supabase_usuario_no_invoca_set_session_por_defecto() -> None:
+    cfg = Settings(
+        supabase_url="https://ejemplo.supabase.co",
+        supabase_anon_key=SecretStr("sb_publishable_ejemplo"),
+    )
+    sb_fake = _SupabaseFake()
+    opciones_capturadas: dict[str, Any] = {}
+
+    def _fake_create_client(_url: str, _key: str, *, options: Any = None) -> _SupabaseFake:
+        opciones_capturadas["options"] = options
+        return sb_fake
+
+    with patch("normativo.db.create_client", side_effect=_fake_create_client):
+        crear_cliente_supabase_usuario(cfg, access_token="tok", refresh_token="ref")
+
+    assert sb_fake.auth.ultimo_set_session is None
+    assert sb_fake.postgrest.ultimo_token == "tok"
+    options = opciones_capturadas["options"]
+    assert options is not None
+    assert options.headers.get("Authorization") == "Bearer tok"
+
+
+def test_obtener_ssl_context_cachea_instancia() -> None:
+    import ssl
+
+    from normativo.db import _obtener_ssl_context
+
+    ctx1 = _obtener_ssl_context()
+    ctx2 = _obtener_ssl_context()
+
+    assert isinstance(ctx1, ssl.SSLContext)
+    assert ctx1 is ctx2
+
+
+def test_poblar_campos_edicion_highlights_canonico_legacy_y_filtra_vacias() -> None:
+    from normativo_web.estado.documentos import DocumentosState
+
+    estado = DocumentosState(_reflex_internal_init=True)
+    estado._poblar_campos_edicion(
+        {
+            "highlights": {
+                "contexto": "  Resumen ejecutivo breve.  ",
+                "ideas": [
+                    {
+                        "etiqueta": "Vigencia",
+                        "texto": "Aplica desde 2027.",
+                        "sub": [],
+                    },
+                    {"etiqueta": "", "texto": "", "sub": []},
+                    {
+                        "t": "Alcance",
+                        "x": "Incluye contratos PCEV.",
+                        "sub": ["1,8 veces Mc", ""],
+                    },
+                ],
+            }
+        }
+    )
+
+    assert estado.edit_highlights_contexto == "Resumen ejecutivo breve."
+    assert len(estado.edit_highlights_ideas) == 2
+    assert estado.edit_highlights_ideas[0] == {
+        "etiqueta": "Vigencia",
+        "texto": "Aplica desde 2027.",
+        "sub": [],
+        "mostrar_sub": False,
+    }
+    assert estado.edit_highlights_ideas[1] == {
+        "etiqueta": "Alcance",
+        "texto": "Incluye contratos PCEV.",
+        "sub": ["1,8 veces Mc"],
+        "mostrar_sub": True,
+    }
+
+
+def test_habilitar_sub_idea_activa_solo_el_indice_indicado() -> None:
+    from normativo_web.estado.documentos import DocumentosState
+
+    estado = DocumentosState(_reflex_internal_init=True)
+    estado.edit_highlights_ideas = [
+        {"etiqueta": "A", "texto": "Primera idea", "sub": [], "mostrar_sub": False},
+        {"etiqueta": "B", "texto": "Segunda idea", "sub": [], "mostrar_sub": False},
+    ]
+
+    estado.habilitar_sub_idea(0)
+    assert estado.edit_highlights_ideas[0]["mostrar_sub"] is True
+    assert estado.edit_highlights_ideas[1]["mostrar_sub"] is False
+
+
+def test_guardar_edicion_registro_acepta_highlights_canonico_y_legacy() -> None:
+    doc = {
+        "id": "doc-hl-1",
+        "entidad_emisora": "creg",
+        "tipo_norma": "resolucion",
+        "numero": "101 001",
+        "url_ubicacion": "https://creg.gov.co/res-1",
+    }
+    reg = {
+        "documento_id": "doc-hl-1",
+        "servicio": "energia_general",
+        "actividad": "comercializacion",
+        "entidad_emisora": "creg",
+        "tipo_norma": "resolucion",
+        "tipo_documento": "definitivo",
+        "numero": "101 001",
+        "acto_particular": False,
+        "highlights": {"contexto": "Inicial", "ideas": []},
+    }
+
+    sb_canon = _SupabaseFake(tablas={"documentos": [dict(doc)], "registros": [dict(reg)]})
+    res_canon = guardar_edicion_registro(
+        sb_canon,
+        "u-1",
+        "doc-hl-1",
+        {
+            "highlights": {
+                "contexto": "Resumen canonico",
+                "ideas": [
+                    {
+                        "etiqueta": "Vigencia",
+                        "texto": "Rige desde enero.",
+                        "sub": ["Detalle 1"],
+                    },
+                    {"etiqueta": "", "texto": "", "sub": []},
+                ],
+            }
+        },
+    )
+    assert res_canon["registro"]["highlights"]["contexto"] == "Resumen canonico"
+    assert res_canon["registro"]["highlights"]["ideas"] == [
+        {
+            "etiqueta": "Vigencia",
+            "texto": "Rige desde enero.",
+            "sub": ["Detalle 1"],
+        }
+    ]
+
+    sb_legacy = _SupabaseFake(tablas={"documentos": [dict(doc)], "registros": [dict(reg)]})
+    res_legacy = guardar_edicion_registro(
+        sb_legacy,
+        "u-1",
+        "doc-hl-1",
+        {
+            "highlights": {
+                "contexto": "Resumen legacy",
+                "ideas": [
+                    {"t": "Alcance", "x": "Aplica a usuarios.", "sub": []},
+                ],
+            }
+        },
+    )
+    assert res_legacy["registro"]["highlights"]["contexto"] == "Resumen legacy"
+    assert res_legacy["registro"]["highlights"]["ideas"] == [
+        {"etiqueta": "Alcance", "texto": "Aplica a usuarios.", "sub": []}
+    ]

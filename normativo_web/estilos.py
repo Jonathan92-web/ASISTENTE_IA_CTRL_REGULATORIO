@@ -4,14 +4,7 @@
 # Fuentes tipográficas (Google Fonts)
 # ---------------------------------------------------------------------------
 
-GOOGLE_FONTS_URL = (
-    "https://fonts.googleapis.com/css2?"
-    "family=Geist:wght@400;500;600;700"
-    "&family=Plus+Jakarta+Sans:wght@400;500;600;700"
-    "&family=Newsreader:ital,opsz,wght@0,6..72,400..700;1,6..72,400..700"
-    "&family=Geist+Mono:wght@400;500;600;700"
-    "&display=swap"
-)
+GOOGLE_FONTS_URL = "https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,500;6..72,600;6..72,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
 
 # ---------------------------------------------------------------------------
 # Paleta corporativa VIABLE Consultores (DESIGN.md §2)

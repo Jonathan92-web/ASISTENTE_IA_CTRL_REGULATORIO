@@ -4,16 +4,20 @@ from __future__ import annotations
 
 import hashlib
 import re
+import ssl
 import unicodedata
 from datetime import date
+from functools import lru_cache
 from typing import Any, Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+import certifi
+import httpx
 from pydantic import BaseModel
 
 from normativo.config import Settings, cargar_configuracion
 from normativo.sources.base import ItemCrudo
-from supabase import create_client
+from supabase import ClientOptions, create_client
 
 _PARAMETROS_SEGUIMIENTO = {"_gl", "_ga", "fbclid", "gclid"}
 _PREFIJOS_NUMERO_RE = re.compile(
@@ -180,6 +184,17 @@ def _es_placeholder(valor: str) -> bool:
     return any(marca in limpio for marca in _MARCAS_PLACEHOLDER)
 
 
+@lru_cache(maxsize=1)
+def _obtener_ssl_context() -> ssl.SSLContext:
+    """Crea el SSLContext una sola vez por proceso desde el bundle de certifi."""
+    return ssl.create_default_context(cafile=certifi.where())
+
+
+def _crear_httpx_client_reutilizando_ssl() -> httpx.Client:
+    """Crea un cliente httpx fresco reutilizando el SSLContext cacheado."""
+    return httpx.Client(verify=_obtener_ssl_context())
+
+
 def crear_cliente_supabase_pipeline(settings: Settings | None = None) -> Any:
     """Crea un cliente Supabase usando `service_role` exclusivamente para el pipeline."""
     cfg = settings or cargar_configuracion()
@@ -213,7 +228,12 @@ def crear_cliente_supabase_pipeline(settings: Settings | None = None) -> Any:
             "(JWT `eyJ...` o `sb_secret_...`). Verifica espacios o comillas en `.env`"
         )
 
-    return create_client(url, service_key)
+    options = ClientOptions(
+        httpx_client=_crear_httpx_client_reutilizando_ssl(),
+        auto_refresh_token=False,
+        persist_session=False,
+    )
+    return create_client(url, service_key, options=options)
 
 
 def crear_cliente_supabase_usuario(
@@ -221,6 +241,7 @@ def crear_cliente_supabase_usuario(
     *,
     access_token: str | None = None,
     refresh_token: str | None = None,
+    refrescar_sesion: bool = False,
 ) -> Any:
     """Crea un cliente Supabase con `SUPABASE_ANON_KEY` respetando RLS por sesión de usuario."""
     cfg = settings or cargar_configuracion()
@@ -248,15 +269,35 @@ def crear_cliente_supabase_usuario(
             "usa la clave pública `anon` o `sb_publishable_...`"
         )
 
-    client = create_client(url, anon_key)
     token = _limpiar_secreto_entorno(access_token) if access_token else ""
     refresh = _limpiar_secreto_entorno(refresh_token) if refresh_token else ""
+
+    headers_extra: dict[str, str] = {}
+    if token:
+        headers_extra["Authorization"] = f"Bearer {token}"
+
+    options = ClientOptions(
+        headers=headers_extra,
+        httpx_client=_crear_httpx_client_reutilizando_ssl(),
+        auto_refresh_token=False,
+        persist_session=False,
+    )
+    client = create_client(url, anon_key, options=options)
 
     if token:
         postgrest = getattr(client, "postgrest", None)
         if postgrest is not None and hasattr(postgrest, "auth"):
             postgrest.auth(token)
-        if refresh:
+        storage = getattr(client, "storage", None)
+        storage_client = getattr(storage, "_client", None) if storage is not None else None
+        storage_headers = (
+            getattr(storage_client, "headers", None)
+            if storage_client is not None
+            else None
+        )
+        if storage_headers is not None:
+            storage_headers["Authorization"] = f"Bearer {token}"
+        if refrescar_sesion and refresh:
             auth = getattr(client, "auth", None)
             if auth is not None and hasattr(auth, "set_session"):
                 auth.set_session(token, refresh)

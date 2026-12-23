@@ -7,9 +7,11 @@ from typing import Any, TypedDict
 
 import reflex as rx
 
+from normativo.db import crear_cliente_supabase_usuario
 from normativo.servicios_web import (
-    cambiar_estado_registro,
+    cambiar_estado_y_obtener_detalle,
     gestionar_relacion_normativa,
+    gestionar_relacion_y_obtener_detalle,
     guardar_edicion_registro,
     listar_registros,
     obtener_detalle_registro,
@@ -25,9 +27,10 @@ _VISTAS_BANDEJA_VALIDAS: frozenset[str] = frozenset(
 class IdeaHighlight(TypedDict):
     """Idea estructurada dentro del editor de highlights."""
 
-    t: str
-    x: str
+    etiqueta: str
+    texto: str
     sub: list[str]
+    mostrar_sub: bool
 
 
 def _normalizar_idea_highlight(raw: dict[str, Any]) -> IdeaHighlight:
@@ -37,9 +40,10 @@ def _normalizar_idea_highlight(raw: dict[str, Any]) -> IdeaHighlight:
     else:
         sub_lista = [str(sub_raw).strip()] if str(sub_raw).strip() else []
     return {
-        "t": str(raw.get("t") or ""),
-        "x": str(raw.get("x") or ""),
+        "etiqueta": str(raw.get("etiqueta") or raw.get("t") or "").strip(),
+        "texto": str(raw.get("texto") or raw.get("x") or "").strip(),
         "sub": sub_lista,
+        "mostrar_sub": bool(sub_lista),
     }
 
 
@@ -116,7 +120,7 @@ class DocumentosState(SesionState):
     guardando: bool = False
 
     def _leer_query_params(self) -> dict[str, str]:
-        """Extrae query params de la URL actual en Reflex 0.12.1."""
+        """Extrae query params y doc_id de ruta exclusivamente desde self.router.url."""
         params: dict[str, str] = {}
         try:
             url_obj = getattr(self.router, "url", None)
@@ -125,12 +129,12 @@ class DocumentosState(SesionState):
                 if isinstance(qp, dict):
                     for k, v in qp.items():
                         params[str(k)] = str(v[0] if isinstance(v, list) and v else v)
-            if not params:
-                page_obj = getattr(self.router, "page", None)
-                qp_page = getattr(page_obj, "params", None) if page_obj is not None else None
-                if isinstance(qp_page, dict):
-                    for k, v in qp_page.items():
-                        params[str(k)] = str(v[0] if isinstance(v, list) and v else v)
+                if "doc_id" not in params and "documento_id" not in params:
+                    path_raw = getattr(url_obj, "path", None)
+                    if isinstance(path_raw, str):
+                        segmentos = [s for s in path_raw.split("/") if s]
+                        if len(segmentos) >= 2 and segmentos[0] == "documentos":
+                            params["doc_id"] = segmentos[-1]
         except Exception:
             return {}
         return params
@@ -179,13 +183,22 @@ class DocumentosState(SesionState):
 
         highlights = registro.get("highlights")
         if isinstance(highlights, dict):
-            self.edit_highlights_contexto = str(highlights.get("contexto") or "")
+            contexto = str(highlights.get("contexto") or "").strip()
             ideas_raw = highlights.get("ideas") or []
-            self.edit_highlights_ideas = [
+            ideas_norm = [
                 _normalizar_idea_highlight(idea)
                 for idea in ideas_raw
                 if isinstance(idea, dict)
             ]
+            ideas_filtradas = [
+                idea
+                for idea in ideas_norm
+                if idea["etiqueta"] or idea["texto"] or idea["sub"]
+            ]
+            if not contexto and not ideas_filtradas:
+                contexto = str(registro.get("highlights_raw") or "").strip()
+            self.edit_highlights_contexto = contexto
+            self.edit_highlights_ideas = ideas_filtradas
         elif isinstance(highlights, str) and highlights.strip():
             self.edit_highlights_contexto = highlights.strip()
             self.edit_highlights_ideas = []
@@ -194,7 +207,16 @@ class DocumentosState(SesionState):
             self.edit_highlights_contexto = raw_txt
             self.edit_highlights_ideas = []
 
-    def _cargar_lista_interna(self) -> None:
+    def _aplicar_detalle(self, doc_id: str, detalle: dict[str, Any]) -> None:
+        self.documento_seleccionado_id = doc_id
+        self.ficha_registro = dict(detalle.get("registro") or {})
+        self.ficha_documento = dict(detalle.get("documento") or {})
+        self.ficha_relaciones = list(detalle.get("relaciones") or [])
+        self.ficha_advertencias = list(detalle.get("advertencias") or [])
+        self.aviso_relevancia_ninguna = bool(detalle.get("aviso_relevancia_ninguna"))
+        self._poblar_campos_edicion(self.ficha_registro)
+
+    async def _cargar_lista_interna(self) -> None:
         self.cargando_lista = True
         self.error_lista = ""
         vista_consulta = self.vista_activa
@@ -204,16 +226,29 @@ class DocumentosState(SesionState):
                 if self.pestana_bandeja in _VISTAS_BANDEJA_VALIDAS
                 else "bandeja"
             )
-        try:
-            sb = self._cliente_usuario()
-            res = listar_registros(
+        access_token = self._access_token
+        refresh_token = self._refresh_token
+        filtros = self._construir_filtros()
+        orden = self.orden
+        pagina = self.pagina
+        por_pagina = self.por_pagina
+
+        def _consultar() -> dict[str, Any]:
+            sb = crear_cliente_supabase_usuario(
+                access_token=access_token,
+                refresh_token=refresh_token,
+            )
+            return listar_registros(
                 sb,
                 vista=vista_consulta,
-                filtros=self._construir_filtros(),
-                orden=self.orden,
-                pagina=self.pagina,
-                por_pagina=self.por_pagina,
+                filtros=filtros,
+                orden=orden,
+                pagina=pagina,
+                por_pagina=por_pagina,
             )
+
+        try:
+            res = await asyncio.to_thread(_consultar)
         except Exception as exc:
             self.error_lista = f"No se pudieron cargar los documentos: {exc}"
             self.cargando_lista = False
@@ -225,7 +260,7 @@ class DocumentosState(SesionState):
         self.pagina = max(int(res.get("pagina") or 1), 1)
         self.cargando_lista = False
 
-    def _cargar_detalle_interno(self, documento_id: str) -> None:
+    async def _cargar_detalle_interno(self, documento_id: str) -> None:
         doc_id = documento_id.strip()
         if not doc_id:
             self.error_detalle = "Identificador de documento vacío."
@@ -233,24 +268,27 @@ class DocumentosState(SesionState):
 
         self.cargando_detalle = True
         self.error_detalle = ""
+        access_token = self._access_token
+        refresh_token = self._refresh_token
+
+        def _consultar() -> dict[str, Any]:
+            sb = crear_cliente_supabase_usuario(
+                access_token=access_token,
+                refresh_token=refresh_token,
+            )
+            return obtener_detalle_registro(sb, doc_id)
+
         try:
-            sb = self._cliente_usuario()
-            detalle = obtener_detalle_registro(sb, doc_id)
+            detalle = await asyncio.to_thread(_consultar)
         except Exception as exc:
             self.error_detalle = f"No se pudo cargar el detalle: {exc}"
             self.cargando_detalle = False
             return
 
-        self.documento_seleccionado_id = doc_id
-        self.ficha_registro = dict(detalle.get("registro") or {})
-        self.ficha_documento = dict(detalle.get("documento") or {})
-        self.ficha_relaciones = list(detalle.get("relaciones") or [])
-        self.ficha_advertencias = list(detalle.get("advertencias") or [])
-        self.aviso_relevancia_ninguna = bool(detalle.get("aviso_relevancia_ninguna"))
-        self._poblar_campos_edicion(self.ficha_registro)
+        self._aplicar_detalle(doc_id, detalle)
         self.cargando_detalle = False
 
-    def _cargar_vista_con_query(self, vista_por_defecto: str) -> Any:
+    async def _cargar_vista_con_query(self, vista_por_defecto: str) -> Any:
         if not self.autenticado or not self.activo:
             return rx.redirect("/login")
 
@@ -271,28 +309,28 @@ class DocumentosState(SesionState):
         if "q" in params:
             self.filtro_busqueda = params["q"].strip()
         self.pagina = 1
-        self._cargar_lista_interna()
+        await self._cargar_lista_interna()
         return None
 
     # --- Carga de vistas ---
 
     @rx.event
-    def cargar_vista_inventario(self) -> Any:
+    async def cargar_vista_inventario(self) -> Any:
         """Carga la consulta ejecutiva de normativa definitiva aprobada."""
-        return self._cargar_vista_con_query("inventario")
+        return await self._cargar_vista_con_query("inventario")
 
     @rx.event
-    def cargar_vista_proyectos(self) -> Any:
+    async def cargar_vista_proyectos(self) -> Any:
         """Carga la consulta ejecutiva de proyectos regulatorios aprobados."""
-        return self._cargar_vista_con_query("proyectos")
+        return await self._cargar_vista_con_query("proyectos")
 
     @rx.event
-    def cargar_vista_actos(self) -> Any:
+    async def cargar_vista_actos(self) -> Any:
         """Carga la consulta ejecutiva de actos administrativos particulares aprobados."""
-        return self._cargar_vista_con_query("actos")
+        return await self._cargar_vista_con_query("actos")
 
     @rx.event
-    def cargar_vista_bandeja(self) -> Any:
+    async def cargar_vista_bandeja(self) -> Any:
         """Carga la bandeja operativa con todas las pestañas de revisión."""
         if not self.autenticado or not self.activo:
             return rx.redirect("/login")
@@ -303,31 +341,31 @@ class DocumentosState(SesionState):
         if "q" in params:
             self.filtro_busqueda = params["q"].strip()
         self.pagina = 1
-        self._cargar_lista_interna()
+        await self._cargar_lista_interna()
         return None
 
     @rx.event
-    def cargar_vista_documentos(self) -> Any:
+    async def cargar_vista_documentos(self) -> Any:
         """Carga el listado unificado respetando query params de URL."""
-        return self._cargar_vista_con_query(self.vista_activa or "inventario")
+        return await self._cargar_vista_con_query(self.vista_activa or "inventario")
 
     # --- Filtros, pestañas y paginación ---
 
     @rx.event
-    def cambiar_pestana_bandeja(self, pestana: str) -> None:
+    async def cambiar_pestana_bandeja(self, pestana: str) -> None:
         """Cambia la pestaña activa de la bandeja operativa y recarga."""
         self.pestana_bandeja = pestana.strip() or "todos"
         self.pagina = 1
-        self._cargar_lista_interna()
+        await self._cargar_lista_interna()
 
     @rx.event
-    def aplicar_filtros(self) -> None:
+    async def aplicar_filtros(self) -> None:
         """Aplica los filtros actuales desde la página 1."""
         self.pagina = 1
-        self._cargar_lista_interna()
+        await self._cargar_lista_interna()
 
     @rx.event
-    def limpiar_filtros(self) -> None:
+    async def limpiar_filtros(self) -> None:
         """Restablece los filtros del listado y recarga."""
         self.filtro_entidad = ""
         self.filtro_servicio = ""
@@ -337,30 +375,30 @@ class DocumentosState(SesionState):
         self.filtro_corte_mes = ""
         self.filtro_busqueda = ""
         self.pagina = 1
-        self._cargar_lista_interna()
+        await self._cargar_lista_interna()
 
     @rx.event
-    def pagina_anterior(self) -> None:
+    async def pagina_anterior(self) -> None:
         """Retrocede una página en el listado."""
         if self.pagina <= 1:
             return
         self.pagina -= 1
-        self._cargar_lista_interna()
+        await self._cargar_lista_interna()
 
     @rx.event
-    def pagina_siguiente(self) -> None:
+    async def pagina_siguiente(self) -> None:
         """Avanza una página en el listado."""
         if self.pagina >= self.total_paginas:
             return
         self.pagina += 1
-        self._cargar_lista_interna()
+        await self._cargar_lista_interna()
 
     @rx.event
-    def cambiar_orden(self, orden: str) -> None:
+    async def cambiar_orden(self, orden: str) -> None:
         """Actualiza el criterio de ordenamiento y recarga desde la página 1."""
         self.orden = orden.strip() or "fecha_publicacion_desc"
         self.pagina = 1
-        self._cargar_lista_interna()
+        await self._cargar_lista_interna()
 
     # --- Setters explícitos para filtros y edición (Reflex 0.12.1) ---
 
@@ -517,21 +555,21 @@ class DocumentosState(SesionState):
     # --- Ficha lateral rápida ---
 
     @rx.event
-    def abrir_ficha(self, documento_id: str) -> None:
+    async def abrir_ficha(self, documento_id: str) -> None:
         """Abre la ficha lateral del documento sin alterar filtros ni paginación."""
         self.documento_seleccionado_id = documento_id
         self.ficha_abierta = True
         self.error_detalle = ""
         self.mensaje_exito = ""
         if getattr(self, "_access_token", ""):
-            self._cargar_detalle_interno(documento_id)
+            await self._cargar_detalle_interno(documento_id)
 
     @rx.event
     def cerrar_ficha(self) -> None:
         """Cierra la ficha lateral conservando filtros y página actuales."""
         self.ficha_abierta = False
 
-    def _navegar_ficha(self, desplazamiento: int) -> None:
+    async def _navegar_ficha(self, desplazamiento: int) -> None:
         if not self.items or not self.documento_seleccionado_id:
             return
         ids = [str(it.get("documento_id") or "") for it in self.items]
@@ -542,22 +580,22 @@ class DocumentosState(SesionState):
             return
         nuevo_id = ids[nuevo_idx]
         if nuevo_id:
-            self.abrir_ficha(nuevo_id)
+            await self.abrir_ficha(nuevo_id)
 
     @rx.event
-    def navegar_ficha_anterior(self) -> None:
+    async def navegar_ficha_anterior(self) -> None:
         """Muestra el documento anterior de la página actual en la ficha lateral."""
-        self._navegar_ficha(-1)
+        await self._navegar_ficha(-1)
 
     @rx.event
-    def navegar_ficha_siguiente(self) -> None:
+    async def navegar_ficha_siguiente(self) -> None:
         """Muestra el siguiente documento de la página actual en la ficha lateral."""
-        self._navegar_ficha(1)
+        await self._navegar_ficha(1)
 
     # --- Detalle editable y flujo de aprobación ---
 
     @rx.event
-    def cargar_detalle(self) -> Any:
+    async def cargar_detalle(self) -> Any:
         """Carga el expediente del documento indicado en la ruta /documentos/[doc_id]."""
         if not self.autenticado or not self.activo:
             return rx.redirect("/login")
@@ -572,11 +610,11 @@ class DocumentosState(SesionState):
             self.error_detalle = "No se especificó el documento a consultar."
             return None
 
-        self._cargar_detalle_interno(doc_id)
+        await self._cargar_detalle_interno(doc_id)
         return None
 
     @rx.event
-    def guardar_cambios(self) -> None:
+    async def guardar_cambios(self) -> None:
         """Persiste la edición del registro con auditoría y recálculo de advertencias."""
         doc_id = self.documento_seleccionado_id.strip()
         if not doc_id:
@@ -589,13 +627,13 @@ class DocumentosState(SesionState):
 
         ideas_limpias: list[dict[str, Any]] = []
         for idea in self.edit_highlights_ideas:
-            texto = str(idea.get("x") or "").strip()
+            texto = str(idea.get("texto") or "").strip()
             if not texto:
                 continue
-            item: dict[str, Any] = {"x": texto}
-            etiqueta = str(idea.get("t") or "").strip()
+            item: dict[str, Any] = {"texto": texto}
+            etiqueta = str(idea.get("etiqueta") or "").strip()
             if etiqueta:
-                item["t"] = etiqueta
+                item["etiqueta"] = etiqueta
             sub_raw = idea.get("sub") or []
             if isinstance(sub_raw, list):
                 subs = [str(s).strip() for s in sub_raw if str(s).strip()]
@@ -629,9 +667,19 @@ class DocumentosState(SesionState):
                 "ideas": ideas_limpias,
             }
 
+        access_token = self._access_token
+        refresh_token = self._refresh_token
+        usuario_id = self.usuario_id
+
+        def _guardar() -> dict[str, Any]:
+            sb = crear_cliente_supabase_usuario(
+                access_token=access_token,
+                refresh_token=refresh_token,
+            )
+            return guardar_edicion_registro(sb, usuario_id, doc_id, cambios)
+
         try:
-            sb = self._cliente_usuario()
-            res = guardar_edicion_registro(sb, self.usuario_id, doc_id, cambios)
+            res = await asyncio.to_thread(_guardar)
         except Exception as exc:
             self.error_detalle = f"No se pudieron guardar los cambios: {exc}"
             self.guardando = False
@@ -643,7 +691,7 @@ class DocumentosState(SesionState):
         self.mensaje_exito = "Cambios guardados correctamente."
         self.guardando = False
 
-    def _ejecutar_transicion_estado(self, nuevo_estado: str, mensaje_ok: str) -> None:
+    async def _ejecutar_transicion_estado(self, nuevo_estado: str, mensaje_ok: str) -> None:
         doc_id = self.documento_seleccionado_id.strip()
         if not doc_id:
             self.error_detalle = "No hay documento seleccionado."
@@ -652,37 +700,51 @@ class DocumentosState(SesionState):
         self.guardando = True
         self.error_detalle = ""
         self.mensaje_exito = ""
+        access_token = self._access_token
+        refresh_token = self._refresh_token
+        usuario_id = self.usuario_id
+
+        def _transicionar() -> dict[str, Any]:
+            sb = crear_cliente_supabase_usuario(
+                access_token=access_token,
+                refresh_token=refresh_token,
+            )
+            return cambiar_estado_y_obtener_detalle(
+                sb, usuario_id, doc_id, nuevo_estado
+            )
+
         try:
-            sb = self._cliente_usuario()
-            cambiar_estado_registro(sb, self.usuario_id, doc_id, nuevo_estado)
+            res = await asyncio.to_thread(_transicionar)
         except Exception as exc:
             self.error_detalle = f"No se pudo cambiar el estado: {exc}"
             self.guardando = False
             return
 
-        self._cargar_detalle_interno(doc_id)
+        detalle = dict(res.get("detalle") or {})
+        if detalle:
+            self._aplicar_detalle(doc_id, detalle)
         self.mensaje_exito = mensaje_ok
         self.guardando = False
 
     @rx.event
-    def aprobar_registro(self) -> None:
+    async def aprobar_registro(self) -> None:
         """Aprueba el documento actual para consulta ejecutiva y exportación."""
-        self._ejecutar_transicion_estado("aprobado", "Registro aprobado.")
+        await self._ejecutar_transicion_estado("aprobado", "Registro aprobado.")
 
     @rx.event
-    def rechazar_registro(self) -> None:
+    async def rechazar_registro(self) -> None:
         """Rechaza el documento actual manteniéndolo trazable."""
-        self._ejecutar_transicion_estado("rechazado", "Registro rechazado.")
+        await self._ejecutar_transicion_estado("rechazado", "Registro rechazado.")
 
     @rx.event
-    def devolver_a_revision(self) -> None:
+    async def devolver_a_revision(self) -> None:
         """Devuelve el documento actual al estado pendiente_revision."""
-        self._ejecutar_transicion_estado(
+        await self._ejecutar_transicion_estado(
             "pendiente_revision", "Registro devuelto a revisión."
         )
 
     @rx.event
-    def toggle_producto_final(self) -> None:
+    async def toggle_producto_final(self) -> None:
         """Alterna si el registro está marcado para el producto final editorial."""
         doc_id = self.documento_seleccionado_id.strip()
         nuevo_valor = not self.edit_producto_final
@@ -691,14 +753,24 @@ class DocumentosState(SesionState):
             return
 
         self.error_detalle = ""
-        try:
-            sb = self._cliente_usuario()
-            res = guardar_edicion_registro(
+        access_token = self._access_token
+        refresh_token = self._refresh_token
+        usuario_id = self.usuario_id
+
+        def _actualizar() -> dict[str, Any]:
+            sb = crear_cliente_supabase_usuario(
+                access_token=access_token,
+                refresh_token=refresh_token,
+            )
+            return guardar_edicion_registro(
                 sb,
-                self.usuario_id,
+                usuario_id,
                 doc_id,
                 {"producto_final": nuevo_valor},
             )
+
+        try:
+            res = await asyncio.to_thread(_actualizar)
             self.ficha_registro = dict(res.get("registro") or self.ficha_registro)
             self.mensaje_exito = "Selección de producto final actualizada."
         except Exception as exc:
@@ -712,7 +784,7 @@ class DocumentosState(SesionState):
         """Agrega una nueva idea vacía al editor de highlights."""
         self.edit_highlights_ideas = [
             *self.edit_highlights_ideas,
-            {"t": "", "x": "", "sub": []},
+            {"etiqueta": "", "texto": "", "sub": [], "mostrar_sub": False},
         ]
 
     @rx.event
@@ -729,60 +801,89 @@ class DocumentosState(SesionState):
             return
         actualizadas: list[IdeaHighlight] = [
             {
-                "t": str(idea.get("t") or ""),
-                "x": str(idea.get("x") or ""),
+                "etiqueta": str(idea.get("etiqueta") or ""),
+                "texto": str(idea.get("texto") or ""),
                 "sub": list(idea.get("sub") or []),
+                "mostrar_sub": bool(idea.get("mostrar_sub")),
             }
             for idea in self.edit_highlights_ideas
         ]
-        if campo == "t":
-            actualizadas[idx]["t"] = str(valor)
-        elif campo == "x":
-            actualizadas[idx]["x"] = str(valor)
+        if campo == "etiqueta":
+            actualizadas[idx]["etiqueta"] = str(valor)
+        elif campo == "texto":
+            actualizadas[idx]["texto"] = str(valor)
         elif campo == "sub":
             actualizadas[idx]["sub"] = list(valor)
+            actualizadas[idx]["mostrar_sub"] = True
+        elif campo == "mostrar_sub":
+            actualizadas[idx]["mostrar_sub"] = bool(valor)
         self.edit_highlights_ideas = actualizadas
 
     @rx.event
+    def habilitar_sub_idea(self, idx: int) -> None:
+        """Muestra el campo de sub-viñetas bajo demanda para la idea indicada."""
+        self._actualizar_campo_idea(idx, "mostrar_sub", True)
+
+    @rx.event
     def actualizar_idea_etiqueta(self, idx: int, valor: str) -> None:
-        """Actualiza la etiqueta opcional (t) de una idea de highlight."""
-        self._actualizar_campo_idea(idx, "t", valor)
+        """Actualiza la etiqueta opcional de una idea de highlight."""
+        self._actualizar_campo_idea(idx, "etiqueta", valor)
 
     @rx.event
     def actualizar_idea_texto(self, idx: int, valor: str) -> None:
-        """Actualiza el texto explicativo (x) de una idea de highlight."""
-        self._actualizar_campo_idea(idx, "x", valor)
+        """Actualiza el texto explicativo de una idea de highlight."""
+        self._actualizar_campo_idea(idx, "texto", valor)
 
     @rx.event
     def actualizar_idea_sub(self, idx: int, valor: str) -> None:
-        """Actualiza las sub-viñetas (sub[]) separadas por salto de línea."""
+        """Actualiza las sub-viñetas separadas por salto de línea."""
         sub_lista = [linea.strip() for linea in valor.splitlines() if linea.strip()]
         self._actualizar_campo_idea(idx, "sub", sub_lista)
 
     # --- Relaciones normativas ---
 
     @rx.event
-    def confirmar_relacion(self, relacion_id: str) -> None:
+    async def confirmar_relacion(self, relacion_id: str) -> None:
         """Marca una relación normativa detectada automáticamente como revisada."""
         doc_id = self.documento_seleccionado_id.strip()
         self.error_detalle = ""
         self.mensaje_exito = ""
-        try:
-            sb = self._cliente_usuario()
+        access_token = self._access_token
+        refresh_token = self._refresh_token
+        usuario_id = self.usuario_id
+
+        def _confirmar() -> dict[str, Any]:
+            sb = crear_cliente_supabase_usuario(
+                access_token=access_token,
+                refresh_token=refresh_token,
+            )
+            if doc_id:
+                return gestionar_relacion_y_obtener_detalle(
+                    sb,
+                    usuario_id,
+                    doc_id,
+                    "confirmar",
+                    {"id": relacion_id},
+                )
             gestionar_relacion_normativa(
                 sb,
-                self.usuario_id,
+                usuario_id,
                 "confirmar",
                 {"id": relacion_id},
             )
-            if doc_id:
-                self._cargar_detalle_interno(doc_id)
+            return {}
+
+        try:
+            res = await asyncio.to_thread(_confirmar)
+            detalle = dict(res.get("detalle") or {})
+            if doc_id and detalle:
+                self._aplicar_detalle(doc_id, detalle)
             self.mensaje_exito = "Relación normativa confirmada."
         except Exception as exc:
             self.error_detalle = f"No se pudo confirmar la relación: {exc}"
 
     @rx.event
-    def crear_relacion(self) -> None:
+    async def crear_relacion(self) -> None:
         """Crea una nueva relación normativa con evidencia textual obligatoria."""
         doc_id = self.documento_seleccionado_id.strip()
         if not doc_id:
@@ -791,21 +892,33 @@ class DocumentosState(SesionState):
 
         self.error_detalle = ""
         self.mensaje_exito = ""
-        try:
-            sb = self._cliente_usuario()
-            gestionar_relacion_normativa(
-                sb,
-                self.usuario_id,
-                "crear",
-                {
-                    "origen_documento_id": doc_id,
-                    "tipo_relacion": self.nueva_rel_tipo,
-                    "destino_texto": self.nueva_rel_destino,
-                    "detalle": self.nueva_rel_detalle,
-                    "campo_fuente": self.nueva_rel_campo_fuente,
-                    "evidencia": self.nueva_rel_evidencia,
-                },
+        access_token = self._access_token
+        refresh_token = self._refresh_token
+        usuario_id = self.usuario_id
+        payload = {
+            "origen_documento_id": doc_id,
+            "tipo_relacion": self.nueva_rel_tipo,
+            "destino_texto": self.nueva_rel_destino,
+            "detalle": self.nueva_rel_detalle,
+            "campo_fuente": self.nueva_rel_campo_fuente,
+            "evidencia": self.nueva_rel_evidencia,
+        }
+
+        def _crear() -> dict[str, Any]:
+            sb = crear_cliente_supabase_usuario(
+                access_token=access_token,
+                refresh_token=refresh_token,
             )
+            return gestionar_relacion_y_obtener_detalle(
+                sb,
+                usuario_id,
+                doc_id,
+                "crear",
+                payload,
+            )
+
+        try:
+            res = await asyncio.to_thread(_crear)
         except Exception as exc:
             self.error_detalle = f"No se pudo crear la relación: {exc}"
             return
@@ -813,25 +926,47 @@ class DocumentosState(SesionState):
         self.nueva_rel_destino = ""
         self.nueva_rel_detalle = ""
         self.nueva_rel_evidencia = ""
-        self._cargar_detalle_interno(doc_id)
+        detalle = dict(res.get("detalle") or {})
+        if detalle:
+            self._aplicar_detalle(doc_id, detalle)
         self.mensaje_exito = "Relación normativa agregada."
 
     @rx.event
-    def eliminar_relacion(self, relacion_id: str) -> None:
+    async def eliminar_relacion(self, relacion_id: str) -> None:
         """Elimina una relación normativa existente."""
         doc_id = self.documento_seleccionado_id.strip()
         self.error_detalle = ""
         self.mensaje_exito = ""
-        try:
-            sb = self._cliente_usuario()
+        access_token = self._access_token
+        refresh_token = self._refresh_token
+        usuario_id = self.usuario_id
+
+        def _eliminar() -> dict[str, Any]:
+            sb = crear_cliente_supabase_usuario(
+                access_token=access_token,
+                refresh_token=refresh_token,
+            )
+            if doc_id:
+                return gestionar_relacion_y_obtener_detalle(
+                    sb,
+                    usuario_id,
+                    doc_id,
+                    "eliminar",
+                    {"id": relacion_id},
+                )
             gestionar_relacion_normativa(
                 sb,
-                self.usuario_id,
+                usuario_id,
                 "eliminar",
                 {"id": relacion_id},
             )
-            if doc_id:
-                self._cargar_detalle_interno(doc_id)
+            return {}
+
+        try:
+            res = await asyncio.to_thread(_eliminar)
+            detalle = dict(res.get("detalle") or {})
+            if doc_id and detalle:
+                self._aplicar_detalle(doc_id, detalle)
             self.mensaje_exito = "Relación normativa eliminada."
         except Exception as exc:
             self.error_detalle = f"No se pudo eliminar la relación: {exc}"
@@ -848,13 +983,25 @@ class DocumentosState(SesionState):
             if not doc_id:
                 self.error_detalle = "No hay documento seleccionado para re-analizar."
                 return None
+            access_token = self._access_token
+            refresh_token = self._refresh_token
             self.reanalizando = True
             self.error_detalle = ""
             self.mensaje_exito = ""
 
         error_msg = ""
+        detalle: dict[str, Any] = {}
         try:
             await asyncio.to_thread(reanalizar_desde_ui, doc_id)
+
+            def _recargar_detalle() -> dict[str, Any]:
+                sb = crear_cliente_supabase_usuario(
+                    access_token=access_token,
+                    refresh_token=refresh_token,
+                )
+                return obtener_detalle_registro(sb, doc_id)
+
+            detalle = await asyncio.to_thread(_recargar_detalle)
         except Exception as exc:
             error_msg = f"No se pudo re-analizar el documento: {exc}"
 
@@ -862,7 +1009,8 @@ class DocumentosState(SesionState):
             if error_msg:
                 self.error_detalle = error_msg
             else:
-                self._cargar_detalle_interno(doc_id)
+                if detalle:
+                    self._aplicar_detalle(doc_id, detalle)
                 self.mensaje_exito = "Documento re-analizado con IA."
             self.reanalizando = False
         return None

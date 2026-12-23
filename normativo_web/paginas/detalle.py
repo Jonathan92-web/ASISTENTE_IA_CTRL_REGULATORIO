@@ -331,7 +331,8 @@ def _fila_idea_highlight(idea: dict[str, Any], idx: rx.Var[int]) -> rx.Component
     return rx.el.div(
         rx.el.div(
             rx.el.span(
-                "Idea ",
+                "Idea #",
+                idx + 1,  # type: ignore[operator]
                 class_name="text-xs font-semibold uppercase tracking-wider text-[#B85000]",
             ),
             rx.el.button(
@@ -348,7 +349,7 @@ def _fila_idea_highlight(idea: dict[str, Any], idx: rx.Var[int]) -> rx.Component
         rx.el.div(
             rx.el.div(
                 rx.el.label(
-                    "Etiqueta opcional (t)",
+                    "Etiqueta (opcional)",
                     class_name=(
                         "block text-[11px] font-semibold uppercase "
                         "tracking-wider text-slate-600"
@@ -356,7 +357,7 @@ def _fila_idea_highlight(idea: dict[str, Any], idx: rx.Var[int]) -> rx.Component
                 ),
                 rx.el.input(
                     type="text",
-                    value=idea["t"],
+                    value=idea["etiqueta"],
                     on_change=lambda v: DocumentosState.actualizar_idea_etiqueta(idx, v),
                     placeholder="Ej. Vigencia",
                     class_name="viable-input mt-1 w-full px-3 text-sm",
@@ -364,14 +365,14 @@ def _fila_idea_highlight(idea: dict[str, Any], idx: rx.Var[int]) -> rx.Component
             ),
             rx.el.div(
                 rx.el.label(
-                    "Explicación (x)",
+                    "Explicación",
                     class_name=(
                         "block text-[11px] font-semibold uppercase "
                         "tracking-wider text-slate-600"
                     ),
                 ),
                 rx.el.textarea(
-                    value=idea["x"],
+                    value=idea["texto"],
                     on_change=lambda v: DocumentosState.actualizar_idea_texto(idx, v),
                     rows=2,
                     class_name="viable-input mt-1 w-full p-3 text-sm",
@@ -379,22 +380,37 @@ def _fila_idea_highlight(idea: dict[str, Any], idx: rx.Var[int]) -> rx.Component
             ),
             class_name="mt-2 grid grid-cols-1 gap-3 lg:grid-cols-2",
         ),
-        rx.el.div(
-            rx.el.label(
-                "Sub-viñetas opcionales (una por línea)",
-                class_name=(
-                    "block text-[11px] font-semibold uppercase "
-                    "tracking-wider text-slate-600"
+        rx.cond(
+            idea["mostrar_sub"],
+            rx.el.div(
+                rx.el.label(
+                    "Sub-viñetas (una por línea)",
+                    class_name=(
+                        "block text-[11px] font-semibold uppercase "
+                        "tracking-wider text-slate-600"
+                    ),
                 ),
+                rx.el.textarea(
+                    value=idea["sub"].join("\n"),
+                    on_change=lambda v: DocumentosState.actualizar_idea_sub(idx, v),
+                    rows=2,
+                    placeholder="Detalle adicional...",
+                    class_name="viable-input mt-1 w-full p-3 text-xs",
+                ),
+                class_name="mt-2",
             ),
-            rx.el.textarea(
-                value=idea["sub"].join("\n"),
-                on_change=lambda v: DocumentosState.actualizar_idea_sub(idx, v),
-                rows=2,
-                placeholder="Detalle adicional...",
-                class_name="viable-input mt-1 w-full p-3 text-xs",
+            rx.el.div(
+                rx.el.button(
+                    "+ Agregar sub-viñetas",
+                    type="button",
+                    on_click=lambda: DocumentosState.habilitar_sub_idea(idx),
+                    class_name=(
+                        "rounded-full border border-[#00293F]/15 bg-white px-3 py-1 "
+                        "text-xs font-medium text-[#00293F] hover:bg-[#EDF5FA] cursor-pointer"
+                    ),
+                ),
+                class_name="mt-2",
             ),
-            class_name="mt-2",
         ),
         class_name="rounded-xl border border-[#D8E2EA] bg-[#F9FCFE] p-4",
     )
@@ -409,7 +425,7 @@ def _editor_highlights() -> rx.Component:
                     class_name="text-base font-bold text-[#00293F]",
                 ),
                 rx.el.p(
-                    "Guía recomendada: contexto narrativo + de 1 a 5 ideas clave.",
+                    "Guía recomendada: resumen ejecutivo + de 1 a 5 ideas clave.",
                     class_name="text-xs text-slate-600",
                 ),
             ),
@@ -427,24 +443,62 @@ def _editor_highlights() -> rx.Component:
         ),
         rx.el.div(
             _campo_area(
-                "Contexto narrativo",
+                "Resumen ejecutivo (contexto narrativo)",
                 "edit-highlights-contexto",
                 DocumentosState.edit_highlights_contexto,
                 DocumentosState.set_edit_highlights_contexto,
                 rows=3,
                 placeholder=(
-                    "Resumen ejecutivo inicial (especialmente en circulares "
-                    "o proyectos de ley)..."
+                    "Síntesis ejecutiva del alcance y efecto práctico del documento..."
                 ),
             ),
             class_name="mt-4",
         ),
-        rx.el.div(
-            rx.foreach(
-                DocumentosState.edit_highlights_ideas,
-                lambda idea, idx: _fila_idea_highlight(idea, idx),
+        rx.cond(
+            DocumentosState.edit_highlights_ideas.length() > 0,  # type: ignore[attr-defined]
+            rx.el.div(
+                rx.el.div(
+                    rx.foreach(
+                        DocumentosState.edit_highlights_ideas,
+                        lambda idea, idx: _fila_idea_highlight(idea, idx),
+                    ),
+                    class_name="space-y-3",
+                ),
+                rx.el.div(
+                    rx.el.button(
+                        "+ Agregar otra idea",
+                        type="button",
+                        on_click=DocumentosState.agregar_idea_highlight,
+                        class_name=(
+                            "rounded-full border border-dashed border-[#00293F]/30 "
+                            "bg-white px-4 py-1.5 text-xs font-semibold text-[#00293F] "
+                            "hover:bg-[#EDF5FA] cursor-pointer"
+                        ),
+                    ),
+                    class_name="mt-3 flex justify-end",
+                ),
+                class_name="mt-4",
             ),
-            class_name="mt-4 space-y-3",
+            rx.el.div(
+                rx.el.p(
+                    "Aún no hay ideas clave registradas.",
+                    class_name="text-sm text-slate-600",
+                ),
+                rx.el.button(
+                    "+ Agregar idea",
+                    type="button",
+                    on_click=DocumentosState.agregar_idea_highlight,
+                    class_name=(
+                        "rounded-full border border-[#00293F]/20 bg-[#EDF5FA] "
+                        "px-4 py-1.5 text-xs font-semibold text-[#00293F] "
+                        "hover:bg-[#DFEEF7] cursor-pointer"
+                    ),
+                ),
+                class_name=(
+                    "mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl "
+                    "border border-dashed border-[#D8E2EA] bg-[#F9FCFE] px-4 py-3"
+                ),
+            ),
         ),
         class_name="rounded-2xl border border-[#D8E2EA] bg-white p-5 sm:p-6 shadow-xs",
     )

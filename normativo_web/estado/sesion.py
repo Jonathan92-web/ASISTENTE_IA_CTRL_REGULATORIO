@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 from urllib.parse import quote
 
@@ -41,7 +42,7 @@ class SesionState(rx.State):
         )
 
     @rx.event
-    def iniciar_sesion(self) -> Any:
+    async def iniciar_sesion(self) -> Any:
         """Autentica al usuario en Supabase Auth y valida perfil activo."""
         self.error_login = ""
         correo_limpio = self.login_correo.strip()
@@ -54,7 +55,11 @@ class SesionState(rx.State):
 
         self.cargando_login = True
         try:
-            sesion = autenticar_usuario_supabase(correo_limpio, contrasena)
+            sesion = await asyncio.to_thread(
+                autenticar_usuario_supabase,
+                correo_limpio,
+                contrasena,
+            )
         except (PermissionError, ValueError) as exc:
             self.error_login = str(exc)
             self.login_contrasena = ""

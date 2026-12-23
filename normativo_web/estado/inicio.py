@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any, TypedDict
 
 import reflex as rx
 
+from normativo.db import crear_cliente_supabase_usuario
 from normativo.servicios_web import obtener_dashboard_inicio
 from normativo_web.estado.sesion import SesionState
 
@@ -46,17 +48,26 @@ class InicioState(SesionState):
     error_inicio: str = ""
 
     @rx.event
-    def cargar_inicio(self) -> Any:
+    async def cargar_inicio(self) -> Any:
         """Verifica sesión y consulta los agregados del dashboard ejecutivo."""
         if not self.autenticado or not self.activo:
             return rx.redirect("/login")
 
         self.cargando_inicio = True
         self.error_inicio = ""
+        access_token = self._access_token
+        refresh_token = self._refresh_token
+        corte_filtro = self.corte_mes.strip() or None
+
+        def _consultar() -> dict[str, Any]:
+            sb = crear_cliente_supabase_usuario(
+                access_token=access_token,
+                refresh_token=refresh_token,
+            )
+            return obtener_dashboard_inicio(sb, corte_mes=corte_filtro)
+
         try:
-            sb = self._cliente_usuario()
-            corte_filtro = self.corte_mes.strip() or None
-            datos = obtener_dashboard_inicio(sb, corte_mes=corte_filtro)
+            datos = await asyncio.to_thread(_consultar)
         except Exception as exc:
             self.error_inicio = f"No se pudo cargar el tablero de inicio: {exc}"
             self.cargando_inicio = False
@@ -81,7 +92,7 @@ class InicioState(SesionState):
         return None
 
     @rx.event
-    def cambiar_corte_mes(self, corte: str) -> Any:
+    async def cambiar_corte_mes(self, corte: str) -> Any:
         """Actualiza el corte mensual seleccionado y recarga el dashboard."""
         self.corte_mes = corte.strip()
-        return self.cargar_inicio()
+        return await self.cargar_inicio()

@@ -231,7 +231,7 @@ def test_crear_cliente_supabase_limpia_comillas_y_valida_clave(
 ) -> None:
     capturado: dict[str, str] = {}
 
-    def _fake_create_client(url: str, key: str) -> str:
+    def _fake_create_client(url: str, key: str, options: Any = None) -> str:
         capturado["url"] = url
         capturado["key"] = key
         return "cliente-ok"

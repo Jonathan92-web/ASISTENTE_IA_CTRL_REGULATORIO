@@ -1,7 +1,14 @@
 /* Sistema de Diseño Corporativo VIABLE Consultores — Control Normativo */
 /* Fuente única de verdad: DESIGN.md */
 
-:root {
+:root,
+.radix-themes {
+  --font-sans: "Geist", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Newsreader", Georgia, serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, monospace;
+  --default-font-family: var(--font-sans);
+  --heading-font-family: var(--font-sans);
+  --code-font-family: var(--font-mono);
   --viable-navy: #00293F;
   --viable-navy-deep: #001B2B;
   --viable-navy-hover: #003A59;
@@ -12,24 +19,33 @@
   --viable-input-border: #64748B;
 }
 
+html,
+body,
+.radix-themes {
+  font-family: var(--font-sans);
+}
+
 body {
   background-color: #F4F8FB;
   color: #00293F;
-  font-family: 'Geist', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   margin: 0;
   -webkit-font-smoothing: antialiased;
 }
 
-.font-serif {
-  font-family: 'Newsreader', Georgia, serif;
+.font-sans {
+  font-family: var(--font-sans) !important;
+}
+
+.font-serif,
+.viable-page-title {
+  font-family: var(--font-serif) !important;
 }
 
 .font-mono {
-  font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono) !important;
 }
 
 .viable-page-title {
-  font-family: 'Newsreader', Georgia, serif;
   font-size: clamp(1.5rem, 1.15rem + 1.1vw, 2.125rem);
   line-height: 1.2;
   font-weight: 600;

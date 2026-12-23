@@ -4,10 +4,17 @@ from __future__ import annotations
 
 import reflex as rx
 
+from normativo_web.estado.admin import AdminState
+from normativo_web.estado.descartados import DescartadosState
 from normativo_web.estado.documentos import DocumentosState
+from normativo_web.estado.fuentes import FuentesState
 from normativo_web.estado.inicio import InicioState
 from normativo_web.estado.sesion import SesionState
+from normativo_web.estado.trazabilidad import TrazabilidadState
 from normativo_web.estilos import GOOGLE_FONTS_URL
+from normativo_web.paginas.admin import pagina_admin
+from normativo_web.paginas.cargar import pagina_cargar
+from normativo_web.paginas.descartados import pagina_descartados
 from normativo_web.paginas.detalle import pagina_detalle
 from normativo_web.paginas.documentos import (
     pagina_actos,
@@ -16,12 +23,13 @@ from normativo_web.paginas.documentos import (
     pagina_inventario,
     pagina_proyectos,
 )
+from normativo_web.paginas.fuentes import pagina_fuentes
 from normativo_web.paginas.inicio import pagina_inicio
 from normativo_web.paginas.login import pagina_login
 from normativo_web.paginas.placeholder import pagina_placeholder
+from normativo_web.paginas.trazabilidad import pagina_trazabilidad
 
 app = rx.App(
-    theme=rx.theme(appearance="light", has_background=True, radius="large"),
     stylesheets=[GOOGLE_FONTS_URL, "/viable.css"],
     html_lang="es",
 )
@@ -85,14 +93,10 @@ app.add_page(
     on_load=SesionState.verificar_sesion,
 )
 app.add_page(
-    lambda: pagina_placeholder(
-        "Trazabilidad normativa",
-        "Mapa interactivo y listado de relaciones entre normas respaldadas por cita textual.",
-        pagina_activa="trazabilidad",
-    ),
+    pagina_trazabilidad,
     route="/trazabilidad",
     title="Trazabilidad · Control Normativo",
-    on_load=SesionState.verificar_sesion,
+    on_load=TrazabilidadState.cargar_trazabilidad,
 )
 app.add_page(
     lambda: pagina_placeholder(
@@ -105,34 +109,22 @@ app.add_page(
     on_load=SesionState.verificar_sesion,
 )
 app.add_page(
-    lambda: pagina_placeholder(
-        "Documentos descartados",
-        "Historial auditado de documentos descartados con opción de restauración.",
-        pagina_activa="descartados",
-    ),
+    pagina_descartados,
     route="/descartados",
     title="Descartados · Control Normativo",
-    on_load=SesionState.verificar_sesion,
+    on_load=DescartadosState.cargar_descartados,
 )
 app.add_page(
-    lambda: pagina_placeholder(
-        "Cargar documento",
-        "Ingesta manual de PDF o Word con análisis asistido por IA.",
-        pagina_activa="cargar",
-    ),
+    pagina_cargar,
     route="/cargar",
     title="Cargar documento · Control Normativo",
     on_load=SesionState.verificar_sesion,
 )
 app.add_page(
-    lambda: pagina_placeholder(
-        "Fuentes y corridas",
-        "Monitoreo de scrapers, Croma API y disparo manual de ingesta.",
-        pagina_activa="fuentes",
-    ),
+    pagina_fuentes,
     route="/fuentes",
     title="Fuentes · Control Normativo",
-    on_load=SesionState.verificar_sesion,
+    on_load=FuentesState.cargar_fuentes,
 )
 app.add_page(
     lambda: pagina_placeholder(
@@ -145,12 +137,8 @@ app.add_page(
     on_load=SesionState.verificar_sesion,
 )
 app.add_page(
-    lambda: pagina_placeholder(
-        "Administración",
-        "Gestión de usuarios, roles, prompts versionados y presupuestos de IA.",
-        pagina_activa="admin",
-    ),
+    pagina_admin,
     route="/admin",
     title="Admin · Control Normativo",
-    on_load=SesionState.verificar_sesion,
+    on_load=AdminState.cargar_admin,
 )
