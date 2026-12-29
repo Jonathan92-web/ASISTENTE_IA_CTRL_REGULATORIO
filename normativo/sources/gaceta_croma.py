@@ -107,13 +107,34 @@ class ScraperGacetaCroma:
                 if doc_id:
                     vistos.add(doc_id)
 
+                bill_number = str(doc.get("bill_number") or "").strip()
+                bill_year = str(doc.get("bill_year") or "").strip()
+                radicado = (
+                    f"{bill_number}/{bill_year}"
+                    if bill_number and bill_year
+                    else (bill_number or "N/A")
+                )
+                camara_origen = _normalizar_texto(
+                    str(doc.get("bill_chamber") or doc.get("chamber") or "")
+                )
+                numero_camara = radicado if "camara" in camara_origen else "N/A"
+                numero_senado = radicado if "senado" in camara_origen else "N/A"
+
+                from normativo.pipeline.proyectos_ley import inferir_estado_desde_gaceta
+
+                estado_legislativo = inferir_estado_desde_gaceta(
+                    doc.get("title"),
+                    doc.get("kind"),
+                    doc.get("chamber"),
+                )
+
                 items.append(
                     ItemCrudo(
                         fuente_id=self.fuente_id,
                         entidad_emisora="CR",
                         tipo_norma="Proyecto de Ley",
                         tipo_documento="proyecto",
-                        numero=str(doc.get("bill_number") or "N/A"),
+                        numero=bill_number or "N/A",
                         epigrafe=doc.get("title"),
                         fecha_publicacion=_parsear_fecha(doc.get("published_at")),
                         seccion_origen=doc.get("chamber"),
@@ -125,6 +146,9 @@ class ScraperGacetaCroma:
                             "bill_year": doc.get("bill_year"),
                             "bill_chamber": doc.get("bill_chamber"),
                             "chamber": doc.get("chamber"),
+                            "numero_camara": numero_camara,
+                            "numero_senado": numero_senado,
+                            "estado_legislativo": estado_legislativo,
                             "gaceta_id": doc.get("gaceta_id"),
                             "gaceta_number": doc.get("gaceta_number"),
                             "kind": doc.get("kind"),

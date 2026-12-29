@@ -419,6 +419,8 @@ def upsert_proyecto_ley(
     origen_captura: str,
 ) -> ResultadoUpsert:
     """Inserta o actualiza un proyecto de ley vivo y registra historial de cambios."""
+    from normativo.pipeline.proyectos_ley import derivar_etapa_legislativa
+
     numero_camara = str(item.pistas.get("numero_camara") or item.numero or "N/A")
     numero_senado = str(item.pistas.get("numero_senado") or "N/A")
     clave = calcular_clave_dedupe_proyecto_ley(numero_camara, numero_senado)
@@ -428,8 +430,10 @@ def upsert_proyecto_ley(
         u for u in (limpiar_url(url) for url in item.urls_ubicacion) if u is not None
     ]
     estado_legislativo = item.pistas.get("estado_legislativo")
+    etapa_orden, pendiente_ponente = derivar_etapa_legislativa(estado_legislativo)
     estado_crudo = item.pistas.get("estado_fuente_crudo")
     fecha_act = item.fecha_publicacion or item.fecha_emision
+    corte_mes = f"{fecha_act.year:04d}-{fecha_act.month:02d}" if fecha_act else None
 
     payload: dict[str, Any] = {
         "clave_dedupe": clave,
@@ -438,6 +442,9 @@ def upsert_proyecto_ley(
         "numero_senado": numero_senado,
         "objeto": item.objeto or item.epigrafe,
         "estado": estado_legislativo,
+        "etapa_orden": etapa_orden,
+        "pendiente_ponente": pendiente_ponente,
+        "corte_mes": corte_mes,
         "fecha_ultima_actualizacion_cr": fecha_act.isoformat() if fecha_act else None,
         "ubicacion_url": url_limpia,
         "urls_ubicacion": urls_limpias or None,

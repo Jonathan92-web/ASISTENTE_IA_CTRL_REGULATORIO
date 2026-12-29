@@ -321,14 +321,25 @@ def resolver_destinos_internos(
 def persistir_relaciones_normativas(
     sb_client: Any,
     *,
-    origen_documento_id: str,
+    origen_documento_id: str | None = None,
+    origen_proyecto_ley_id: str | None = None,
     relaciones: list[RelacionExtraida],
 ) -> list[dict[str, Any]]:
     """Persiste relaciones automáticas sin borrar ni sobrescribir filas ya revisadas."""
+    doc_id = (origen_documento_id or "").strip() or None
+    pl_id = (origen_proyecto_ley_id or "").strip() or None
+    if (doc_id is None) == (pl_id is None):
+        raise ValueError(
+            "Debe indicar exactamente uno de origen_documento_id o origen_proyecto_ley_id."
+        )
+
+    campo_origen = "origen_documento_id" if doc_id is not None else "origen_proyecto_ley_id"
+    valor_origen = doc_id if doc_id is not None else pl_id
+
     existentes_resp = (
         sb_client.table("relaciones_normativas")
         .select("id, tipo_relacion, destino_clave, revisada")
-        .eq("origen_documento_id", origen_documento_id)
+        .eq(campo_origen, valor_origen)
         .execute()
     )
     claves_revisadas: set[str] = {
@@ -342,9 +353,9 @@ def persistir_relaciones_normativas(
     }
     claves_revisadas.discard("")
 
-    sb_client.table("relaciones_normativas").delete().eq(
-        "origen_documento_id", origen_documento_id
-    ).eq("revisada", False).execute()
+    sb_client.table("relaciones_normativas").delete().eq(campo_origen, valor_origen).eq(
+        "revisada", False
+    ).execute()
 
     filtradas: list[RelacionExtraida] = []
     vistas_destino: set[str] = set()
@@ -369,7 +380,7 @@ def persistir_relaciones_normativas(
         destino_doc_id, destino_pl_id = destinos.get(rel.destino_clave or "", (None, None))
         payload.append(
             {
-                "origen_documento_id": origen_documento_id,
+                campo_origen: valor_origen,
                 "tipo_relacion": rel.tipo_relacion.value,
                 "destino_texto": rel.destino_texto,
                 "destino_clave": rel.destino_clave,

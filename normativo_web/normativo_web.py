@@ -5,14 +5,17 @@ from __future__ import annotations
 import reflex as rx
 
 from normativo_web.estado.admin import AdminState
+from normativo_web.estado.balance import BalanceState
 from normativo_web.estado.descartados import DescartadosState
 from normativo_web.estado.documentos import DocumentosState
 from normativo_web.estado.fuentes import FuentesState
 from normativo_web.estado.inicio import InicioState
+from normativo_web.estado.proyectos_ley import ProyectosLeyState
 from normativo_web.estado.sesion import SesionState
 from normativo_web.estado.trazabilidad import TrazabilidadState
 from normativo_web.estilos import GOOGLE_FONTS_URL
 from normativo_web.paginas.admin import pagina_admin
+from normativo_web.paginas.balance import pagina_balance
 from normativo_web.paginas.cargar import pagina_cargar
 from normativo_web.paginas.descartados import pagina_descartados
 from normativo_web.paginas.detalle import pagina_detalle
@@ -27,6 +30,7 @@ from normativo_web.paginas.fuentes import pagina_fuentes
 from normativo_web.paginas.inicio import pagina_inicio
 from normativo_web.paginas.login import pagina_login
 from normativo_web.paginas.placeholder import pagina_placeholder
+from normativo_web.paginas.proyectos_ley import pagina_proyectos_ley
 from normativo_web.paginas.trazabilidad import pagina_trazabilidad
 
 app = rx.App(
@@ -88,14 +92,10 @@ app.add_page(
 
 # Rutas placeholder (Paso 5B)
 app.add_page(
-    lambda: pagina_placeholder(
-        "Proyectos de ley",
-        "Inventario vivo del trámite legislativo energético y su estado de revisión.",
-        pagina_activa="proyectos_ley",
-    ),
+    pagina_proyectos_ley,
     route="/proyectos-ley",
     title="Proyectos de ley · Control Normativo",
-    on_load=SesionState.verificar_sesion,
+    on_load=ProyectosLeyState.cargar_proyectos_ley,
 )
 app.add_page(
     pagina_trazabilidad,
@@ -104,14 +104,10 @@ app.add_page(
     on_load=TrazabilidadState.cargar_trazabilidad,
 )
 app.add_page(
-    lambda: pagina_placeholder(
-        "Balance Normativo Anual",
-        "Consolidado histórico acumulativo por corte mensual y sector energético.",
-        pagina_activa="balance",
-    ),
+    pagina_balance,
     route="/balance",
     title="Balance Anual · Control Normativo",
-    on_load=SesionState.verificar_sesion,
+    on_load=BalanceState.cargar_balance,
 )
 app.add_page(
     pagina_descartados,

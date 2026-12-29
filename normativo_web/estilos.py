@@ -189,3 +189,56 @@ BLOQUES_SERVICIOS: dict[str, list[str]] = {
         "todos",
     ],
 }
+
+# ---------------------------------------------------------------------------
+# Proyectos de Ley y Balance Normativo Anual (T093, T110)
+# ---------------------------------------------------------------------------
+
+ETIQUETAS_ESTADO_LEGISLATIVO: dict[str, str] = {
+    "pend_ponente_1er_debate": "Pend. ponente (1.er debate)",
+    "pend_ponente_2do_debate": "Pend. ponente (2.do debate)",
+    "pend_ponente_3er_debate": "Pend. ponente (3.er debate)",
+    "pend_ponente_4to_debate": "Pend. ponente (4.to debate)",
+    "pend_1er_debate_camara": "Pend. 1.er debate (Cámara)",
+    "pend_1er_debate_senado": "Pend. 1.er debate (Senado)",
+    "pend_2do_debate_plenaria_camara": "Pend. 2.do debate (Plenaria Cámara)",
+    "pend_2do_debate_plenaria_senado": "Pend. 2.do debate (Plenaria Senado)",
+    "pend_3er_debate_camara": "Pend. 3.er debate (Cámara)",
+    "pend_3er_debate_senado": "Pend. 3.er debate (Senado)",
+    "pend_4to_debate_plenaria_camara": "Pend. 4.to debate (Plenaria Cámara)",
+    "pend_4to_debate_plenaria_senado": "Pend. 4.to debate (Plenaria Senado)",
+    "pend_1er_debate_ambas": "Pend. 1.er debate (Ambas cámaras)",
+    "pend_2do_debate_ambas": "Pend. 2.do debate (Ambas cámaras)",
+    "pend_sancion": "Pend. sanción presidencial",
+    "ley_sancionada": "Ley sancionada",
+}
+
+ETIQUETAS_TIPO_LEY: dict[str, str] = {
+    "acto_legislativo": "Acto Legislativo",
+    "ley_estatutaria": "Ley Estatutaria",
+    "ley_ordinaria": "Ley Ordinaria",
+    "ley_organica": "Ley Orgánica",
+}
+
+ETAPAS_KANBAN_PL: dict[int, str] = {
+    1: "1.er debate",
+    2: "2.do debate",
+    3: "3.er debate",
+    4: "4.to debate",
+    5: "Sanción / Ley",
+}
+
+MESES_CORTOS: dict[str, str] = {
+    "01": "Ene",
+    "02": "Feb",
+    "03": "Mar",
+    "04": "Abr",
+    "05": "May",
+    "06": "Jun",
+    "07": "Jul",
+    "08": "Ago",
+    "09": "Sep",
+    "10": "Oct",
+    "11": "Nov",
+    "12": "Dic",
+}
