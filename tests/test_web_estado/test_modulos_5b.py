@@ -37,6 +37,7 @@ from normativo.servicios_web import (
     restaurar_descartado,
     toggle_fuente_activa,
 )
+from tests import esquema_sql
 
 _TODOS_TIPOS_RELACION = (
     "modifica",
@@ -61,9 +62,15 @@ class _RespuestaFake:
 
 
 class _TablaFake:
-    def __init__(self, nombre: str, filas: list[dict[str, Any]]) -> None:
+    def __init__(
+        self,
+        nombre: str,
+        filas: list[dict[str, Any]],
+        validar_esquema: bool = False,
+    ) -> None:
         self._nombre = nombre
         self._filas = filas
+        self._validar = validar_esquema
         self._operacion = "select"
         self._payload: dict[str, Any] | list[dict[str, Any]] | None = None
         self._on_conflict: str | None = None
@@ -76,21 +83,31 @@ class _TablaFake:
 
     def select(self, *_args: str, **_kwargs: Any) -> _TablaFake:
         self._operacion = "select"
+        if self._validar and _args:
+            esquema_sql.validar_columnas_seleccion(self._nombre, str(_args[0]))
         return self
 
     def eq(self, campo: str, valor: Any) -> _TablaFake:
+        if self._validar:
+            esquema_sql.validar_columnas(self._nombre, [campo])
         self._filtros_eq.append((campo, valor))
         return self
 
     def neq(self, campo: str, valor: Any) -> _TablaFake:
+        if self._validar:
+            esquema_sql.validar_columnas(self._nombre, [campo])
         self._filtros_neq.append((campo, valor))
         return self
 
     def in_(self, campo: str, valores: list[Any]) -> _TablaFake:
+        if self._validar:
+            esquema_sql.validar_columnas(self._nombre, [campo])
         self._filtros_in.append((campo, set(valores)))
         return self
 
     def order(self, campo: str, *, desc: bool = False) -> _TablaFake:
+        if self._validar:
+            esquema_sql.validar_columnas(self._nombre, [campo])
         self._orden = (campo, desc)
         return self
 
@@ -105,6 +122,10 @@ class _TablaFake:
     def insert(self, payload: dict[str, Any] | list[dict[str, Any]]) -> _TablaFake:
         self._operacion = "insert"
         self._payload = payload
+        if self._validar:
+            lote_val = payload if isinstance(payload, list) else [payload]
+            for item_val in lote_val:
+                esquema_sql.validar_insercion(self._nombre, item_val)
         return self
 
     def upsert(
@@ -121,6 +142,8 @@ class _TablaFake:
     def update(self, payload: dict[str, Any]) -> _TablaFake:
         self._operacion = "update"
         self._payload = dict(payload)
+        if self._validar:
+            esquema_sql.validar_columnas(self._nombre, list(payload))
         return self
 
     def delete(self) -> _TablaFake:
@@ -254,7 +277,13 @@ class _AuthFake:
 
 
 class _SupabaseFake:
-    def __init__(self, tablas: dict[str, list[dict[str, Any]]] | None = None) -> None:
+    def __init__(
+        self,
+        tablas: dict[str, list[dict[str, Any]]] | None = None,
+        *,
+        validar_esquema: bool = False,
+    ) -> None:
+        self._validar_esquema = validar_esquema
         self.tablas: dict[str, list[dict[str, Any]]] = {
             "perfiles": [],
             "documentos": [],
@@ -274,7 +303,11 @@ class _SupabaseFake:
         self.auth = _AuthFake()
 
     def table(self, nombre: str) -> _TablaFake:
-        return _TablaFake(nombre, self.tablas.setdefault(nombre, []))
+        return _TablaFake(
+            nombre,
+            self.tablas.setdefault(nombre, []),
+            self._validar_esquema,
+        )
 
 
 def _resultado_triage_relevante() -> ResultadoTriage:
@@ -769,13 +802,14 @@ def test_procesar_documento_subido_no_se_bloquea_con_scraping_en_curso_y_avisa_d
                 {
                     "id": "doc-existente",
                     "estado": "aprobado",
-                    "hash_contenido": digest,
+                    "contenido_hash": digest,
                     "entidad_emisora": "creg",
                     "tipo_norma": "resolucion",
                     "numero": "101 099",
                 }
             ],
-        }
+        },
+        validar_esquema=True,
     )
 
     with (
@@ -946,3 +980,202 @@ def test_funciones_admin_permiten_gestion_completa_a_admin() -> None:
         solicitante_id="usr-admin",
     )
     assert fuente_off["activa"] is False
+
+
+def test_ejecutar_ingesta_actualiza_ultimo_ok_at_y_emite_progreso() -> None:
+    from normativo.pipeline.runner import ejecutar_ingesta
+    from normativo.sources.base import ItemCrudo
+
+    class _ScraperFake:
+        nombre = "creg_croma"
+        grupo = "creg"
+
+        def listar(self, desde: Any = None) -> list[ItemCrudo]:
+            return [
+                ItemCrudo(
+                    fuente_id="00000000-0000-4000-8000-000000000001",
+                    entidad_emisora="creg",
+                    tipo_norma="resolucion",
+                    tipo_documento="definitivo",
+                    numero="101 200",
+                    epigrafe="Resolución de prueba progreso",
+                    url_ubicacion="https://creg.gov.co/res-200",
+                )
+            ]
+
+    sb = _SupabaseFake(
+        tablas={
+            "fuentes": [
+                {
+                    "id": "f-creg-1",
+                    "entidad": "CREG",
+                    "nombre": "CREG — Resoluciones",
+                    "grupo": "creg_croma",
+                    "activa": True,
+                    "ultimo_ok_at": None,
+                },
+                {
+                    "id": "f-otra",
+                    "entidad": "UPME",
+                    "nombre": "UPME — Resoluciones",
+                    "grupo": "upme",
+                    "activa": False,
+                    "ultimo_ok_at": None,
+                },
+            ],
+            "documentos": [],
+            "runs": [],
+        }
+    )
+    eventos: list[dict[str, Any]] = []
+    with patch(
+        "normativo.pipeline.runner._construir_scrapers",
+        return_value=[_ScraperFake()],
+    ):
+        res = ejecutar_ingesta(
+            client=sb,
+            disparador="manual_boton",
+            on_progress=eventos.append,
+        )
+
+    assert res["nuevos"] == 1
+    assert sb.tablas["fuentes"][0]["ultimo_ok_at"] is not None
+    assert sb.tablas["fuentes"][1]["ultimo_ok_at"] is None
+    assert any(ev.get("fase") == "captura" for ev in eventos)
+    assert any(ev.get("porcentaje") == 35 for ev in eventos)
+
+
+def test_disparar_ingesta_actualiza_runs_descartados_y_propaga_progreso() -> None:
+    sb = _SupabaseFake(
+        tablas={
+            "fuentes": [
+                {
+                    "id": "f-1",
+                    "entidad": "CREG",
+                    "nombre": "CREG — Resoluciones",
+                    "grupo": "creg_croma",
+                    "activa": True,
+                    "requiere_actions": False,
+                }
+            ],
+            "runs": [],
+        }
+    )
+    eventos: list[dict[str, Any]] = []
+
+    def _fake_ingesta(**kwargs: Any) -> dict[str, Any]:
+        cb = kwargs.get("on_progress")
+        assert cb is not None
+        cb({"fase": "captura", "porcentaje": 35, "mensaje": "Captura ok"})
+        sb.tablas["runs"].append(
+            {
+                "id": "run-123",
+                "estado": "ok",
+                "descartados": 0,
+                "errores": 0,
+                "detalle": {},
+            }
+        )
+        return {"run_id": "run-123", "nuevos": 2, "errores": 0, "detalle": {}}
+
+    def _fake_proceso(**kwargs: Any) -> dict[str, Any]:
+        cb = kwargs.get("on_progress")
+        assert cb is not None
+        cb({"fase": "ia", "porcentaje": 80, "mensaje": "Analizando doc 1/1"})
+        return {
+            "procesados": 2,
+            "pendientes_revision": 1,
+            "descartados": 1,
+            "errores": 0,
+            "costo_usd": 0.012,
+        }
+
+    with (
+        patch("normativo.servicios_web.ejecutar_ingesta", side_effect=_fake_ingesta),
+        patch(
+            "normativo.servicios_web.procesar_documentos_nuevos",
+            side_effect=_fake_proceso,
+        ),
+    ):
+        disparar_ingesta_y_proceso_manual(
+            sb_pipeline=sb,
+            on_progress=eventos.append,
+        )
+
+    assert sb.tablas["runs"][0]["descartados"] == 1
+    assert sb.tablas["runs"][0]["detalle"]["proceso_ia"]["pendientes_revision"] == 1
+    assert [ev.get("fase") for ev in eventos] == ["captura", "ia", "cierre"]
+
+
+def test_procesar_documento_subido_emite_progreso_ordenado() -> None:
+    sb = _SupabaseFake(
+        tablas={
+            "documentos": [],
+            "registros": [],
+            "relaciones_normativas": [],
+        },
+        validar_esquema=True,
+    )
+    eventos: list[dict[str, Any]] = []
+    with (
+        patch(
+            "normativo.servicios_web.triage_mod.ejecutar_triage_documento",
+            return_value=_resultado_triage_relevante(),
+        ),
+        patch(
+            "normativo.servicios_web.analisis_mod.reanalizar_documento",
+            return_value=_resultado_analisis_valido(),
+        ),
+    ):
+        res = procesar_documento_subido(
+            "usr-1",
+            b"%PDF-1.4 contenido prueba progreso",
+            "resolucion_progreso.pdf",
+            {"entidad_emisora": "creg", "tipo_norma": "resolucion", "numero": "901"},
+            sb_pipeline=sb,
+            on_progress=eventos.append,
+        )
+
+    assert res["estado"] == "pendiente_revision"
+    porcentajes = [int(ev["porcentaje"]) for ev in eventos if "porcentaje" in ev]
+    assert porcentajes == sorted(porcentajes)
+    assert porcentajes[0] == 25
+    assert porcentajes[-1] == 100
+
+    doc = sb.tablas["documentos"][0]
+    assert doc["numero_norm"] == "901"
+    assert doc["contenido_hash"]
+    assert "alerta_desfase_fechas" in doc
+
+
+# ---------------------------------------------------------------------------
+# Validación contra el esquema real de Postgres (supabase/migrations/*.sql)
+# ---------------------------------------------------------------------------
+
+
+def test_esquema_sql_conoce_columnas_reales_de_documentos() -> None:
+    columnas = esquema_sql.cargar_esquema()["documentos"]
+    assert "contenido_hash" in columnas
+    assert "hash_contenido" not in columnas
+    assert columnas["numero_norm"].obligatoria_sin_default is True
+    assert columnas["estado"].obligatoria_sin_default is False
+
+
+def test_fake_con_esquema_rechaza_columna_inexistente_en_select() -> None:
+    sb = _SupabaseFake(validar_esquema=True)
+    with pytest.raises(RuntimeError, match="hash_contenido does not exist"):
+        sb.table("documentos").select("id, hash_contenido").execute()
+
+
+def test_fake_con_esquema_rechaza_insert_sin_numero_norm() -> None:
+    sb = _SupabaseFake(validar_esquema=True)
+    payload = {
+        "origen_captura": "documento_subido",
+        "entidad_emisora": "creg",
+        "tipo_norma": "resolucion",
+        "tipo_documento": "definitivo",
+        "numero": "1",
+        "clave_dedupe": "x",
+    }
+    with pytest.raises(RuntimeError, match="numero_norm"):
+        sb.table("documentos").insert(payload).execute()

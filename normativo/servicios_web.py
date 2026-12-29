@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter
+from collections.abc import Callable
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -1584,6 +1585,18 @@ def obtener_salud_fuentes(
     }
 
 
+def _emitir_progreso_servicio(
+    on_progress: Callable[[dict[str, Any]], None] | None,
+    evento: dict[str, Any],
+) -> None:
+    if on_progress is None:
+        return
+    try:
+        on_progress(evento)
+    except Exception:  # noqa: BLE001
+        return
+
+
 def disparar_ingesta_y_proceso_manual(
     grupo_fuente: str | None = None,
     *,
@@ -1593,6 +1606,7 @@ def disparar_ingesta_y_proceso_manual(
     croma: Any | None = None,
     cliente_ia: Any | None = None,
     settings: Settings | None = None,
+    on_progress: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """Dispara ingesta y procesamiento manual respetando bloqueo y restricción de Actions."""
     cfg = settings or cargar_configuracion()
@@ -1619,6 +1633,7 @@ def disparar_ingesta_y_proceso_manual(
         disparador="manual_boton",
         client=sb,
         croma=croma,
+        on_progress=on_progress,
     )
     res_proceso = procesar_documentos_nuevos(
         limite=limite_proceso,
@@ -1626,6 +1641,42 @@ def disparar_ingesta_y_proceso_manual(
         cliente_ia=cliente_ia,
         croma=croma,
         settings=cfg,
+        on_progress=on_progress,
+    )
+
+    run_id = res_ingesta.get("run_id")
+    if run_id:
+        try:
+            detalle_actual = dict(res_ingesta.get("detalle") or {})
+            detalle_actual["proceso_ia"] = {
+                "procesados": int(res_proceso.get("procesados") or 0),
+                "pendientes_revision": int(res_proceso.get("pendientes_revision") or 0),
+                "descartados": int(res_proceso.get("descartados") or 0),
+                "costo_usd": float(res_proceso.get("costo_usd") or 0.0),
+            }
+            (
+                sb.table("runs")
+                .update(
+                    {
+                        "descartados": int(res_proceso.get("descartados") or 0),
+                        "errores": int(res_ingesta.get("errores") or 0)
+                        + int(res_proceso.get("errores") or 0),
+                        "detalle": detalle_actual,
+                    }
+                )
+                .eq("id", str(run_id))
+                .execute()
+            )
+        except Exception:  # noqa: BLE001
+            pass
+
+    _emitir_progreso_servicio(
+        on_progress,
+        {
+            "fase": "cierre",
+            "porcentaje": 94,
+            "mensaje": "Actualizando salud de fuentes y tabla de corridas...",
+        },
     )
     return {"ingesta": res_ingesta, "proceso": res_proceso}
 
@@ -1639,6 +1690,7 @@ def procesar_documento_subido(
     sb_pipeline: Any | None = None,
     cliente_ia: Any | None = None,
     settings: Settings | None = None,
+    on_progress: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """Procesa un archivo PDF o DOCX subido manualmente sin bloquear el scraping (T053)."""
     ext = Path(str(archivo_nombre or "").strip()).suffix.lower()
@@ -1677,10 +1729,18 @@ def procesar_documento_subido(
         url_o_epigrafe=url_ubicacion or epigrafe,
     )
 
+    _emitir_progreso_servicio(
+        on_progress,
+        {
+            "fase": "carga",
+            "porcentaje": 25,
+            "mensaje": "Verificando duplicados en base de datos...",
+        },
+    )
     resp_docs = (
         sb.table("documentos")
         .select(
-            "id, clave_dedupe, contenido_hash, hash_contenido, "
+            "id, clave_dedupe, contenido_hash, "
             "entidad_emisora, tipo_norma, numero"
         )
         .execute()
@@ -1690,7 +1750,7 @@ def procesar_documento_subido(
     aviso_duplicado: str | None = None
     clave_ya_existe = False
     for doc_ex in docs_existentes:
-        hash_ex = doc_ex.get("contenido_hash") or doc_ex.get("hash_contenido")
+        hash_ex = doc_ex.get("contenido_hash")
         if str(doc_ex.get("clave_dedupe") or "") == clave_dedupe:
             clave_ya_existe = True
             aviso_duplicado = (
@@ -1729,11 +1789,32 @@ def procesar_documento_subido(
         if ext == ".pdf"
         else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     )
+    _emitir_progreso_servicio(
+        on_progress,
+        {
+            "fase": "carga",
+            "porcentaje": 40,
+            "mensaje": "Subiendo archivo a almacenamiento privado...",
+        },
+    )
     sb.storage.from_(_BUCKET_DOCUMENTOS_SUBIDOS).upload(
         storage_path,
         archivo_bytes,
         {"content-type": mime_type},
     )
+    _emitir_progreso_servicio(
+        on_progress,
+        {
+            "fase": "carga",
+            "porcentaje": 46,
+            "mensaje": "Archivo almacenado. Registrando documento...",
+            "hito": "Archivo subido a almacenamiento privado",
+            "estado_hito": "ok",
+        },
+    )
+
+    numero_norm_calc = normalizar_numero(numero_raw)
+    numero_norm_doc = numero_norm_calc.lower() if numero_norm_calc != "N/A" else "na"
 
     payload_doc: dict[str, Any] = {
         "fuente_id": None,
@@ -1743,10 +1824,14 @@ def procesar_documento_subido(
         "tipo_norma": tipo_norma,
         "tipo_documento": tipo_documento,
         "numero": numero_raw,
+        "numero_norm": numero_norm_doc,
         "epigrafe": epigrafe,
         "url_ubicacion": url_ubicacion,
         "fecha_emision": fecha_emision.isoformat() if fecha_emision else None,
         "fecha_publicacion": fecha_publicacion.isoformat() if fecha_publicacion else None,
+        "alerta_desfase_fechas": calcular_alerta_desfase_fechas(
+            fecha_emision, fecha_publicacion
+        ),
         "archivo_storage_path": storage_path,
         "archivo_nombre": nombre_seguro,
         "subido_por": str(usuario_id),
@@ -1757,6 +1842,14 @@ def procesar_documento_subido(
     doc_creado = dict(resp_insert.data[0]) if resp_insert.data else payload_doc
     doc_id = str(doc_creado.get("id") or "")
 
+    _emitir_progreso_servicio(
+        on_progress,
+        {
+            "fase": "carga",
+            "porcentaje": 52,
+            "mensaje": "Extrayendo contenido del documento...",
+        },
+    )
     texto_doc: str | None = None
     adjuntos_doc: list[tuple[bytes, str]] | None = None
     if ext == ".pdf":
@@ -1767,6 +1860,14 @@ def procesar_documento_subido(
         except Exception:
             texto_doc = None
 
+    _emitir_progreso_servicio(
+        on_progress,
+        {
+            "fase": "carga",
+            "porcentaje": 65,
+            "mensaje": "Ejecutando triage inicial con IA...",
+        },
+    )
     triage = triage_mod.ejecutar_triage_documento(
         doc_creado,
         sb_client=sb,
@@ -1783,6 +1884,16 @@ def procesar_documento_subido(
             categoria=categoria,
             motivo=triage.motivo,
         )
+        _emitir_progreso_servicio(
+            on_progress,
+            {
+                "fase": "carga",
+                "porcentaje": 96,
+                "mensaje": f"Documento descartado por triage ({categoria.value}).",
+                "hito": f"Descartado por triage ({categoria.value})",
+                "estado_hito": "aviso",
+            },
+        )
         return {
             "documento_id": doc_id,
             "estado": EstadoDocumento.descartado.value,
@@ -1793,11 +1904,39 @@ def procesar_documento_subido(
             "titulo": None,
         }
 
+    _emitir_progreso_servicio(
+        on_progress,
+        {
+            "fase": "carga",
+            "porcentaje": 78,
+            "mensaje": "Analizando contenido jurídico con Gemini...",
+            "hito": "Triage superado; iniciando análisis jurídico",
+            "estado_hito": "ok",
+        },
+    )
     analisis = analisis_mod.reanalizar_documento(
         doc_id,
         sb_client=sb,
         cliente_ia=cliente_ia,
         settings=cfg,
+    )
+    _emitir_progreso_servicio(
+        on_progress,
+        {
+            "fase": "carga",
+            "porcentaje": 92,
+            "mensaje": "Guardando registro y relaciones normativas...",
+        },
+    )
+    _emitir_progreso_servicio(
+        on_progress,
+        {
+            "fase": "carga",
+            "porcentaje": 100,
+            "mensaje": "Análisis completado y listo para revisión.",
+            "hito": "Análisis completado y listo para revisión",
+            "estado_hito": "ok",
+        },
     )
     return {
         "documento_id": doc_id,

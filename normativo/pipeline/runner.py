@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from collections.abc import Callable
+from datetime import UTC, date, datetime
 from typing import Any
 
 from normativo.config import cargar_configuracion
@@ -22,6 +23,80 @@ from normativo.sources.creg import ScraperCregHtml
 from normativo.sources.creg_croma import ScraperCregCroma
 from normativo.sources.croma_client import CromaClient
 from normativo.sources.gaceta_croma import ScraperGacetaCroma
+
+ProgressCallback = Callable[[dict[str, Any]], None]
+
+
+def _emitir_progreso(
+    on_progress: ProgressCallback | None,
+    evento: dict[str, Any],
+) -> None:
+    if on_progress is None:
+        return
+    try:
+        on_progress(evento)
+    except Exception:  # noqa: BLE001
+        return
+
+
+def _etiqueta_doc(doc: dict[str, Any]) -> str:
+    entidad = str(doc.get("entidad_emisora") or "").strip().upper()
+    tipo = str(doc.get("tipo_norma") or "").strip().capitalize()
+    numero = str(doc.get("numero") or "").strip()
+    if numero and numero.upper() != "N/A":
+        partes = [p for p in (entidad, tipo, numero) if p]
+        return " ".join(partes)
+    epigrafe = str(doc.get("epigrafe") or "").strip()
+    if epigrafe:
+        return f"{entidad} {epigrafe[:48]}".strip()
+    return str(doc.get("id") or "documento")[:16]
+
+
+def _marcar_fuentes_ultimo_ok(
+    sb: Any | None,
+    scraper: Scraper,
+    ahora_iso: str,
+) -> None:
+    """Actualiza `fuentes.ultimo_ok_at` para las rutas activas del scraper."""
+    if sb is None:
+        return
+    try:
+        resp = sb.table("fuentes").select("id, grupo, entidad, activa").execute()
+    except Exception:  # noqa: BLE001
+        return
+
+    nombre_norm = scraper.nombre.strip().lower()
+    grupo_norm = scraper.grupo.strip().lower()
+    ids_actualizar: list[str] = []
+    for fila in resp.data or []:
+        if not isinstance(fila, dict) or fila.get("activa") is not True:
+            continue
+        fid = str(fila.get("id") or "").strip()
+        if not fid:
+            continue
+        fgrupo = str(fila.get("grupo") or "").strip().lower()
+        fentidad = str(fila.get("entidad") or "").strip().lower()
+
+        coincide = False
+        if nombre_norm in {"creg_croma", "creg_html"} or grupo_norm == "creg":
+            coincide = fgrupo in {"creg", "creg_croma"} or fentidad == "creg"
+        elif nombre_norm == "gaceta_croma" or grupo_norm in {
+            "congreso",
+            "congreso_gaceta",
+            "gaceta",
+        }:
+            coincide = fgrupo in {"congreso_gaceta", "congreso"}
+        else:
+            coincide = fgrupo in {grupo_norm, nombre_norm}
+
+        if coincide:
+            ids_actualizar.append(fid)
+
+    for fid in ids_actualizar:
+        try:
+            sb.table("fuentes").update({"ultimo_ok_at": ahora_iso}).eq("id", fid).execute()
+        except Exception:  # noqa: BLE001
+            continue
 
 
 def _parsear_fecha_iso(valor: Any) -> date | None:
@@ -150,6 +225,7 @@ def ejecutar_ingesta(
     dry_run: bool = False,
     client: Any | None = None,
     croma: CromaClient | None = None,
+    on_progress: ProgressCallback | None = None,
 ) -> dict[str, Any]:
     """Ejecuta la ingesta determinista de fuentes oficiales y persiste los ítems."""
     sb = client
@@ -194,7 +270,33 @@ def ejecutar_ingesta(
                 fuentes_total=len(scrapers),
             )
 
-        for scraper in scrapers:
+        total_scrapers = max(len(scrapers), 1)
+        paso_captura = 28.0 / total_scrapers
+
+        for idx_scraper, scraper in enumerate(scrapers, start=1):
+            base_pct = 5.0 + (idx_scraper - 1) * paso_captura
+            _emitir_progreso(
+                on_progress,
+                {
+                    "fase": "captura",
+                    "porcentaje": int(base_pct),
+                    "mensaje": (
+                        f"Capturando fuente {idx_scraper}/{len(scrapers)}: "
+                        f"{scraper.nombre}..."
+                    ),
+                    "hito": f"Iniciando captura en {scraper.nombre}",
+                    "estado_hito": "en_curso",
+                    "contadores": {
+                        "capturados": capturados,
+                        "nuevos": nuevos,
+                        "analizados": 0,
+                        "descartados": 0,
+                        "errores": errores,
+                    },
+                },
+            )
+            nuevos_fuente = 0
+            sin_cambios_fuente = 0
             try:
                 items = scraper.listar(desde=fecha_desde)
                 capturados += len(items)
@@ -216,13 +318,62 @@ def ejecutar_ingesta(
                         )
                     if res.accion == "nuevo":
                         nuevos += 1
+                        nuevos_fuente += 1
                     elif res.accion == "modificado":
                         modificados += 1
                     else:
                         sin_cambios += 1
+                        sin_cambios_fuente += 1
+
+                if not dry_run and sb is not None:
+                    _marcar_fuentes_ultimo_ok(
+                        sb,
+                        scraper,
+                        datetime.now(UTC).isoformat(),
+                    )
+                _emitir_progreso(
+                    on_progress,
+                    {
+                        "fase": "captura",
+                        "porcentaje": int(base_pct + paso_captura),
+                        "mensaje": (
+                            f"{scraper.nombre} finalizado: {len(items)} ítem(s) "
+                            f"({nuevos_fuente} nuevo(s))."
+                        ),
+                        "hito": (
+                            f"{scraper.nombre}: {len(items)} ítem(s) "
+                            f"({nuevos_fuente} nuevo(s), {sin_cambios_fuente} sin cambios)"
+                        ),
+                        "estado_hito": "ok",
+                        "contadores": {
+                            "capturados": capturados,
+                            "nuevos": nuevos,
+                            "analizados": 0,
+                            "descartados": 0,
+                            "errores": errores,
+                        },
+                    },
+                )
             except Exception as exc:  # noqa: BLE001
                 errores += 1
                 errores_detalle.append({"fuente": scraper.nombre, "error": str(exc)})
+                _emitir_progreso(
+                    on_progress,
+                    {
+                        "fase": "captura",
+                        "porcentaje": int(base_pct + paso_captura),
+                        "mensaje": f"Error en {scraper.nombre}: {exc}",
+                        "hito": f"Error en {scraper.nombre}: {exc}",
+                        "estado_hito": "error",
+                        "contadores": {
+                            "capturados": capturados,
+                            "nuevos": nuevos,
+                            "analizados": 0,
+                            "descartados": 0,
+                            "errores": errores,
+                        },
+                    },
+                )
             finally:
                 fuentes_procesadas += 1
                 _registrar_telemetria_croma(croma_activo, detalle)
@@ -233,6 +384,30 @@ def ejecutar_ingesta(
                         fuentes_procesadas=fuentes_procesadas,
                         detalle=detalle or None,
                     )
+
+        _emitir_progreso(
+            on_progress,
+            {
+                "fase": "captura",
+                "porcentaje": 35,
+                "mensaje": (
+                    f"Captura finalizada: {nuevos} nuevo(s), "
+                    f"{modificados} modificado(s), {sin_cambios} sin cambios."
+                ),
+                "hito": (
+                    f"Captura lista ({nuevos} nuevo(s), "
+                    f"{modificados} modif., {sin_cambios} sin cambios)"
+                ),
+                "estado_hito": "ok",
+                "contadores": {
+                    "capturados": capturados,
+                    "nuevos": nuevos,
+                    "analizados": 0,
+                    "descartados": 0,
+                    "errores": errores,
+                },
+            },
+        )
 
         if errores_detalle:
             detalle["errores_detalle"] = errores_detalle
@@ -317,6 +492,7 @@ def procesar_documentos_nuevos(
     genai_client: Any | None = None,
     croma: Any | None = None,
     settings: Any | None = None,
+    on_progress: ProgressCallback | None = None,
 ) -> dict[str, Any]:
     """Procesa documentos en `estado='nuevo'`: triage, análisis, trazabilidad y registro."""
     from normativo.ia.cliente import PresupuestoIAAgotadoError
@@ -370,11 +546,53 @@ def procesar_documentos_nuevos(
     docs_procesados_ids: list[str] = []
 
     permitir_http = croma is None and client is None
+    total_docs = len(documentos)
+
+    if total_docs == 0:
+        _emitir_progreso(
+            on_progress,
+            {
+                "fase": "ia",
+                "porcentaje": 90,
+                "mensaje": "No hay documentos nuevos pendientes de análisis IA.",
+                "hito": "Sin documentos nuevos para analizar",
+                "estado_hito": "ok",
+                "doc_actual": 0,
+                "doc_total": 0,
+                "contadores": {
+                    "analizados": 0,
+                    "descartados": 0,
+                    "errores": 0,
+                },
+            },
+        )
+
+    paso_doc = 57.0 / total_docs if total_docs > 0 else 0.0
 
     try:
-        for doc in documentos:
+        for idx_doc, doc in enumerate(documentos, start=1):
             doc_id = str(doc.get("id") or "")
+            etiqueta = _etiqueta_doc(doc)
+            base_pct = 35.0 + (idx_doc - 1) * paso_doc
             try:
+                _emitir_progreso(
+                    on_progress,
+                    {
+                        "fase": "ia",
+                        "porcentaje": int(base_pct),
+                        "mensaje": (
+                            f"Documento {idx_doc}/{total_docs} · {etiqueta} · "
+                            "Preparando contenido..."
+                        ),
+                        "doc_actual": idx_doc,
+                        "doc_total": total_docs,
+                        "contadores": {
+                            "analizados": procesados,
+                            "descartados": descartados,
+                            "errores": errores,
+                        },
+                    },
+                )
                 insumo = preparar_entrada(
                     doc,
                     croma=croma_activo,
@@ -402,6 +620,24 @@ def procesar_documentos_nuevos(
                 adjuntos_ia = [(pdf, "application/pdf") for pdf in pdfs] if pdfs else None
                 adjuntos_triage = None if texto_triage else adjuntos_ia
 
+                _emitir_progreso(
+                    on_progress,
+                    {
+                        "fase": "ia",
+                        "porcentaje": int(base_pct + 0.25 * paso_doc),
+                        "mensaje": (
+                            f"Documento {idx_doc}/{total_docs} · {etiqueta} · "
+                            "Ejecutando triage IA..."
+                        ),
+                        "doc_actual": idx_doc,
+                        "doc_total": total_docs,
+                        "contadores": {
+                            "analizados": procesados,
+                            "descartados": descartados,
+                            "errores": errores,
+                        },
+                    },
+                )
                 triage = ejecutar_triage_documento(
                     doc_enriquecido,
                     sb_client=sb,
@@ -415,18 +651,57 @@ def procesar_documentos_nuevos(
                 docs_procesados_ids.append(doc_id)
 
                 if triage.decision == TriageDecision.excluir:
+                    cat = triage.categoria or CategoriaExclusion.otro
                     persistir_descarte(
                         sb,
                         doc_id,
-                        categoria=triage.categoria or CategoriaExclusion.otro,
+                        categoria=cat,
                         motivo=triage.motivo,
                     )
                     descartados += 1
+                    _emitir_progreso(
+                        on_progress,
+                        {
+                            "fase": "ia",
+                            "porcentaje": int(base_pct + paso_doc),
+                            "mensaje": (
+                                f"Documento {idx_doc}/{total_docs} · {etiqueta} · "
+                                f"Descartado ({cat.value})."
+                            ),
+                            "hito": f"Descartado ({cat.value}): {etiqueta}",
+                            "estado_hito": "aviso",
+                            "doc_actual": idx_doc,
+                            "doc_total": total_docs,
+                            "contadores": {
+                                "analizados": procesados,
+                                "descartados": descartados,
+                                "errores": errores,
+                            },
+                        },
+                    )
                     continue
 
                 if solo_triage:
                     continue
 
+                _emitir_progreso(
+                    on_progress,
+                    {
+                        "fase": "ia",
+                        "porcentaje": int(base_pct + 0.50 * paso_doc),
+                        "mensaje": (
+                            f"Documento {idx_doc}/{total_docs} · {etiqueta} · "
+                            "Analizando normativa con Gemini..."
+                        ),
+                        "doc_actual": idx_doc,
+                        "doc_total": total_docs,
+                        "contadores": {
+                            "analizados": procesados,
+                            "descartados": descartados,
+                            "errores": errores,
+                        },
+                    },
+                )
                 analisis = ejecutar_analisis_documento(
                     doc_enriquecido,
                     sb_client=sb,
@@ -438,6 +713,24 @@ def procesar_documentos_nuevos(
                     adjuntos=adjuntos_ia,
                 )
 
+                _emitir_progreso(
+                    on_progress,
+                    {
+                        "fase": "ia",
+                        "porcentaje": int(base_pct + 0.85 * paso_doc),
+                        "mensaje": (
+                            f"Documento {idx_doc}/{total_docs} · {etiqueta} · "
+                            "Guardando registro y trazabilidad..."
+                        ),
+                        "doc_actual": idx_doc,
+                        "doc_total": total_docs,
+                        "contadores": {
+                            "analizados": procesados,
+                            "descartados": descartados,
+                            "errores": errores,
+                        },
+                    },
+                )
                 pistas_raw = doc_enriquecido.get("pistas")
                 pistas: dict[str, Any] = pistas_raw if isinstance(pistas_raw, dict) else {}
                 rel_croma = extraer_relaciones_croma(pistas)
@@ -466,12 +759,66 @@ def procesar_documentos_nuevos(
 
                 crear_o_actualizar_registro_pendiente(sb, doc_enriquecido, analisis)
                 pendientes_revision += 1
+                _emitir_progreso(
+                    on_progress,
+                    {
+                        "fase": "ia",
+                        "porcentaje": int(base_pct + paso_doc),
+                        "mensaje": (
+                            f"Documento {idx_doc}/{total_docs} · {etiqueta} · "
+                            "Listo para revisión."
+                        ),
+                        "hito": f"Listo para revisión: {etiqueta}",
+                        "estado_hito": "ok",
+                        "doc_actual": idx_doc,
+                        "doc_total": total_docs,
+                        "contadores": {
+                            "analizados": procesados,
+                            "descartados": descartados,
+                            "errores": errores,
+                        },
+                    },
+                )
             except PresupuestoIAAgotadoError:
                 cortacircuitos_activado = True
+                _emitir_progreso(
+                    on_progress,
+                    {
+                        "fase": "ia",
+                        "porcentaje": int(base_pct + paso_doc),
+                        "mensaje": "Cortacircuitos de presupuesto IA activado.",
+                        "hito": "Cortacircuitos de presupuesto IA activado",
+                        "estado_hito": "aviso",
+                        "doc_actual": idx_doc,
+                        "doc_total": total_docs,
+                        "contadores": {
+                            "analizados": procesados,
+                            "descartados": descartados,
+                            "errores": errores,
+                        },
+                    },
+                )
                 break
             except Exception as exc:  # noqa: BLE001
                 errores += 1
                 errores_detalle.append({"documento_id": doc_id, "error": str(exc)})
+                _emitir_progreso(
+                    on_progress,
+                    {
+                        "fase": "ia",
+                        "porcentaje": int(base_pct + paso_doc),
+                        "mensaje": f"Error procesando {etiqueta}: {exc}",
+                        "hito": f"Error en {etiqueta}: {exc}",
+                        "estado_hito": "error",
+                        "doc_actual": idx_doc,
+                        "doc_total": total_docs,
+                        "contadores": {
+                            "analizados": procesados,
+                            "descartados": descartados,
+                            "errores": errores,
+                        },
+                    },
+                )
                 if doc_id:
                     (
                         sb.table("documentos")

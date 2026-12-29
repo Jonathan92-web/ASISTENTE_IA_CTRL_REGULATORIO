@@ -5,6 +5,7 @@ from __future__ import annotations
 import reflex as rx
 
 from normativo_web.componentes.logo import viable_logo
+from normativo_web.componentes.ui import contenido_boton_carga
 from normativo_web.estado.sesion import SesionState
 
 
@@ -200,16 +201,11 @@ def _formulario_login() -> rx.Component:
                         class_name="viable-field",
                     ),
                     rx.el.button(
-                        rx.cond(
+                        contenido_boton_carga(
                             SesionState.cargando_login,
-                            rx.el.span(
-                                "Ingresando...",
-                                class_name="inline-flex items-center gap-2",
-                            ),
-                            rx.el.span(
-                                "Iniciar sesión",
-                                class_name="inline-flex items-center gap-2",
-                            ),
+                            "Iniciar sesión",
+                            "Ingresando...",
+                            size=16,
                         ),
                         type="submit",
                         disabled=SesionState.cargando_login,

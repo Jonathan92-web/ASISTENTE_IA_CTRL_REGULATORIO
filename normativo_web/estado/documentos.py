@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncGenerator
 from typing import Any, TypedDict
 
 import reflex as rx
@@ -117,7 +118,7 @@ class DocumentosState(SesionState):
     nueva_rel_evidencia: str = ""
 
     reanalizando: bool = False
-    guardando: bool = False
+    accion_en_curso: str = ""
 
     def _leer_query_params(self) -> dict[str, str]:
         """Extrae query params y doc_id de ruta exclusivamente desde self.router.url."""
@@ -614,16 +615,18 @@ class DocumentosState(SesionState):
         return None
 
     @rx.event
-    async def guardar_cambios(self) -> None:
+    async def guardar_cambios(self) -> AsyncGenerator[Any, None]:
         """Persiste la edición del registro con auditoría y recálculo de advertencias."""
         doc_id = self.documento_seleccionado_id.strip()
         if not doc_id:
             self.error_detalle = "No hay documento seleccionado."
+            yield rx.toast.error(self.error_detalle, duration=5000)
             return
 
-        self.guardando = True
+        self.accion_en_curso = "guardar"
         self.error_detalle = ""
         self.mensaje_exito = ""
+        yield
 
         ideas_limpias: list[dict[str, Any]] = []
         for idea in self.edit_highlights_ideas:
@@ -682,24 +685,30 @@ class DocumentosState(SesionState):
             res = await asyncio.to_thread(_guardar)
         except Exception as exc:
             self.error_detalle = f"No se pudieron guardar los cambios: {exc}"
-            self.guardando = False
+            yield rx.toast.error(self.error_detalle, duration=5000)
             return
+        finally:
+            self.accion_en_curso = ""
 
         self.ficha_registro = dict(res.get("registro") or self.ficha_registro)
         self.ficha_advertencias = list(res.get("advertencias") or [])
         self._poblar_campos_edicion(self.ficha_registro)
         self.mensaje_exito = "Cambios guardados correctamente."
-        self.guardando = False
+        yield rx.toast.success(self.mensaje_exito, duration=4000)
 
-    async def _ejecutar_transicion_estado(self, nuevo_estado: str, mensaje_ok: str) -> None:
+    async def _ejecutar_transicion_estado(
+        self, accion: str, nuevo_estado: str, mensaje_ok: str
+    ) -> AsyncGenerator[Any, None]:
         doc_id = self.documento_seleccionado_id.strip()
         if not doc_id:
             self.error_detalle = "No hay documento seleccionado."
+            yield rx.toast.error(self.error_detalle, duration=5000)
             return
 
-        self.guardando = True
+        self.accion_en_curso = accion
         self.error_detalle = ""
         self.mensaje_exito = ""
+        yield
         access_token = self._access_token
         refresh_token = self._refresh_token
         usuario_id = self.usuario_id
@@ -717,34 +726,43 @@ class DocumentosState(SesionState):
             res = await asyncio.to_thread(_transicionar)
         except Exception as exc:
             self.error_detalle = f"No se pudo cambiar el estado: {exc}"
-            self.guardando = False
+            yield rx.toast.error(self.error_detalle, duration=5000)
             return
+        finally:
+            self.accion_en_curso = ""
 
         detalle = dict(res.get("detalle") or {})
         if detalle:
             self._aplicar_detalle(doc_id, detalle)
         self.mensaje_exito = mensaje_ok
-        self.guardando = False
+        yield rx.toast.success(mensaje_ok, duration=4000)
 
     @rx.event
-    async def aprobar_registro(self) -> None:
+    async def aprobar_registro(self) -> AsyncGenerator[Any, None]:
         """Aprueba el documento actual para consulta ejecutiva y exportación."""
-        await self._ejecutar_transicion_estado("aprobado", "Registro aprobado.")
+        async for ev in self._ejecutar_transicion_estado(
+            "aprobar", "aprobado", "Registro aprobado."
+        ):
+            yield ev
 
     @rx.event
-    async def rechazar_registro(self) -> None:
+    async def rechazar_registro(self) -> AsyncGenerator[Any, None]:
         """Rechaza el documento actual manteniéndolo trazable."""
-        await self._ejecutar_transicion_estado("rechazado", "Registro rechazado.")
+        async for ev in self._ejecutar_transicion_estado(
+            "rechazar", "rechazado", "Registro rechazado."
+        ):
+            yield ev
 
     @rx.event
-    async def devolver_a_revision(self) -> None:
+    async def devolver_a_revision(self) -> AsyncGenerator[Any, None]:
         """Devuelve el documento actual al estado pendiente_revision."""
-        await self._ejecutar_transicion_estado(
-            "pendiente_revision", "Registro devuelto a revisión."
-        )
+        async for ev in self._ejecutar_transicion_estado(
+            "devolver", "pendiente_revision", "Registro devuelto a revisión."
+        ):
+            yield ev
 
     @rx.event
-    async def toggle_producto_final(self) -> None:
+    async def toggle_producto_final(self) -> AsyncGenerator[Any, None]:
         """Alterna si el registro está marcado para el producto final editorial."""
         doc_id = self.documento_seleccionado_id.strip()
         nuevo_valor = not self.edit_producto_final
@@ -752,7 +770,10 @@ class DocumentosState(SesionState):
         if not doc_id or not getattr(self, "_access_token", ""):
             return
 
+        self.accion_en_curso = "producto_final"
         self.error_detalle = ""
+        self.mensaje_exito = ""
+        yield
         access_token = self._access_token
         refresh_token = self._refresh_token
         usuario_id = self.usuario_id
@@ -771,11 +792,17 @@ class DocumentosState(SesionState):
 
         try:
             res = await asyncio.to_thread(_actualizar)
-            self.ficha_registro = dict(res.get("registro") or self.ficha_registro)
-            self.mensaje_exito = "Selección de producto final actualizada."
         except Exception as exc:
             self.edit_producto_final = not nuevo_valor
             self.error_detalle = f"No se pudo actualizar producto final: {exc}"
+            yield rx.toast.error(self.error_detalle, duration=5000)
+            return
+        finally:
+            self.accion_en_curso = ""
+
+        self.ficha_registro = dict(res.get("registro") or self.ficha_registro)
+        self.mensaje_exito = "Selección de producto final actualizada."
+        yield rx.toast.success(self.mensaje_exito, duration=4000)
 
     # --- Editor de highlights ---
 
@@ -843,11 +870,13 @@ class DocumentosState(SesionState):
     # --- Relaciones normativas ---
 
     @rx.event
-    async def confirmar_relacion(self, relacion_id: str) -> None:
+    async def confirmar_relacion(self, relacion_id: str) -> AsyncGenerator[Any, None]:
         """Marca una relación normativa detectada automáticamente como revisada."""
         doc_id = self.documento_seleccionado_id.strip()
+        self.accion_en_curso = f"rel_confirmar:{relacion_id}"
         self.error_detalle = ""
         self.mensaje_exito = ""
+        yield
         access_token = self._access_token
         refresh_token = self._refresh_token
         usuario_id = self.usuario_id
@@ -875,23 +904,32 @@ class DocumentosState(SesionState):
 
         try:
             res = await asyncio.to_thread(_confirmar)
-            detalle = dict(res.get("detalle") or {})
-            if doc_id and detalle:
-                self._aplicar_detalle(doc_id, detalle)
-            self.mensaje_exito = "Relación normativa confirmada."
         except Exception as exc:
             self.error_detalle = f"No se pudo confirmar la relación: {exc}"
+            yield rx.toast.error(self.error_detalle, duration=5000)
+            return
+        finally:
+            self.accion_en_curso = ""
+
+        detalle = dict(res.get("detalle") or {})
+        if doc_id and detalle:
+            self._aplicar_detalle(doc_id, detalle)
+        self.mensaje_exito = "Relación normativa confirmada."
+        yield rx.toast.success(self.mensaje_exito, duration=4000)
 
     @rx.event
-    async def crear_relacion(self) -> None:
+    async def crear_relacion(self) -> AsyncGenerator[Any, None]:
         """Crea una nueva relación normativa con evidencia textual obligatoria."""
         doc_id = self.documento_seleccionado_id.strip()
         if not doc_id:
             self.error_detalle = "No hay documento seleccionado."
+            yield rx.toast.error(self.error_detalle, duration=5000)
             return
 
+        self.accion_en_curso = "rel_crear"
         self.error_detalle = ""
         self.mensaje_exito = ""
+        yield
         access_token = self._access_token
         refresh_token = self._refresh_token
         usuario_id = self.usuario_id
@@ -921,7 +959,10 @@ class DocumentosState(SesionState):
             res = await asyncio.to_thread(_crear)
         except Exception as exc:
             self.error_detalle = f"No se pudo crear la relación: {exc}"
+            yield rx.toast.error(self.error_detalle, duration=5000)
             return
+        finally:
+            self.accion_en_curso = ""
 
         self.nueva_rel_destino = ""
         self.nueva_rel_detalle = ""
@@ -930,13 +971,16 @@ class DocumentosState(SesionState):
         if detalle:
             self._aplicar_detalle(doc_id, detalle)
         self.mensaje_exito = "Relación normativa agregada."
+        yield rx.toast.success(self.mensaje_exito, duration=4000)
 
     @rx.event
-    async def eliminar_relacion(self, relacion_id: str) -> None:
+    async def eliminar_relacion(self, relacion_id: str) -> AsyncGenerator[Any, None]:
         """Elimina una relación normativa existente."""
         doc_id = self.documento_seleccionado_id.strip()
+        self.accion_en_curso = f"rel_eliminar:{relacion_id}"
         self.error_detalle = ""
         self.mensaje_exito = ""
+        yield
         access_token = self._access_token
         refresh_token = self._refresh_token
         usuario_id = self.usuario_id
@@ -964,12 +1008,18 @@ class DocumentosState(SesionState):
 
         try:
             res = await asyncio.to_thread(_eliminar)
-            detalle = dict(res.get("detalle") or {})
-            if doc_id and detalle:
-                self._aplicar_detalle(doc_id, detalle)
-            self.mensaje_exito = "Relación normativa eliminada."
         except Exception as exc:
             self.error_detalle = f"No se pudo eliminar la relación: {exc}"
+            yield rx.toast.error(self.error_detalle, duration=5000)
+            return
+        finally:
+            self.accion_en_curso = ""
+
+        detalle = dict(res.get("detalle") or {})
+        if doc_id and detalle:
+            self._aplicar_detalle(doc_id, detalle)
+        self.mensaje_exito = "Relación normativa eliminada."
+        yield rx.toast.success(self.mensaje_exito, duration=4000)
 
     # --- Re-análisis con IA en segundo plano ---
 
@@ -982,10 +1032,11 @@ class DocumentosState(SesionState):
             doc_id = self.documento_seleccionado_id.strip()
             if not doc_id:
                 self.error_detalle = "No hay documento seleccionado para re-analizar."
-                return None
+                return rx.toast.error(self.error_detalle, duration=5000)
             access_token = self._access_token
             refresh_token = self._refresh_token
             self.reanalizando = True
+            self.accion_en_curso = "reanalizar"
             self.error_detalle = ""
             self.mensaje_exito = ""
 
@@ -1013,4 +1064,7 @@ class DocumentosState(SesionState):
                     self._aplicar_detalle(doc_id, detalle)
                 self.mensaje_exito = "Documento re-analizado con IA."
             self.reanalizando = False
-        return None
+            self.accion_en_curso = ""
+        if error_msg:
+            return rx.toast.error(error_msg, duration=5000)
+        return rx.toast.success("Documento re-analizado con IA.", duration=4000)

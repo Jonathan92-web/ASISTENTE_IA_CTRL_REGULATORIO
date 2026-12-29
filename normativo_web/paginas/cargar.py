@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import reflex as rx
 
 from normativo_web.componentes.badges import badge_estado_documento
 from normativo_web.componentes.shell import platform_shell
+from normativo_web.componentes.ui import contenido_boton_carga, spinner_carga
 from normativo_web.estado.cargar import CargarState
 from normativo_web.estilos import ETIQUETAS_ENTIDAD_EMISORA, ETIQUETAS_TIPO_NORMA
 
@@ -228,10 +231,12 @@ def pagina_cargar() -> rx.Component:
                 ),
             ),
             rx.el.button(
-                rx.cond(
+                contenido_boton_carga(
                     CargarState.subiendo,
-                    "Procesando con IA...",
                     "Subir y analizar documento",
+                    "Procesando con IA...",
+                    icono_normal="upload",
+                    size=16,
                 ),
                 type="button",
                 on_click=CargarState.recibir_archivo(
@@ -239,8 +244,8 @@ def pagina_cargar() -> rx.Component:
                 ),
                 disabled=CargarState.subiendo,
                 class_name=(
-                    "min-h-11 rounded-full bg-[#FF7D05] px-6 py-2 text-sm "
-                    "font-bold text-[#00293F] hover:bg-[#E86F00] "
+                    "inline-flex min-h-11 items-center rounded-full bg-[#FF7D05] "
+                    "px-6 py-2 text-sm font-bold text-[#00293F] hover:bg-[#E86F00] "
                     "disabled:opacity-60 whitespace-nowrap cursor-pointer"
                 ),
             ),
@@ -252,27 +257,102 @@ def pagina_cargar() -> rx.Component:
         class_name="rounded-2xl border border-[#D8E2EA] bg-white p-5 shadow-xs",
     )
 
+    def _item_bitacora_carga(item: dict[str, Any]) -> rx.Component:
+        marcador = rx.match(
+            item["estado"],
+            (
+                "ok",
+                rx.el.span("✓", class_name="font-mono text-xs font-bold text-emerald-700"),
+            ),
+            (
+                "aviso",
+                rx.el.span("!", class_name="font-mono text-xs font-bold text-[#B85000]"),
+            ),
+            (
+                "error",
+                rx.el.span("✕", class_name="font-mono text-xs font-bold text-[#B42318]"),
+            ),
+            rx.el.span("⟳", class_name="font-mono text-xs font-bold text-[#0F4C6E]"),
+        )
+        return rx.el.li(
+            rx.el.span(
+                item["hora"],
+                class_name="font-mono text-[11px] text-slate-500 shrink-0",
+            ),
+            marcador,
+            rx.el.span(item["texto"], class_name="text-xs text-slate-700"),
+            class_name="flex items-start gap-2",
+        )
+
     progreso = rx.cond(
-        CargarState.subiendo,
+        CargarState.subiendo | (CargarState.bitacora_eventos.length() > 0),  # type: ignore[attr-defined]
         rx.el.section(
             rx.el.div(
-                rx.el.p(
-                    CargarState.etapa_actual,
-                    class_name="text-xs font-semibold text-[#00293F]",
+                rx.el.div(
+                    rx.cond(
+                        CargarState.subiendo,
+                        spinner_carga(size=15, class_name="text-[#B85000]"),
+                        rx.cond(
+                            CargarState.error_msg != "",
+                            rx.icon(  # type: ignore[operator]
+                                "circle-x",
+                                size=15,
+                                class_name="shrink-0 text-[#B42318]",
+                                custom_attrs={"aria-hidden": "true"},
+                            ),
+                            rx.icon(  # type: ignore[operator]
+                                "circle-check",
+                                size=15,
+                                class_name="shrink-0 text-emerald-700",
+                                custom_attrs={"aria-hidden": "true"},
+                            ),
+                        ),
+                    ),
+                    rx.el.p(
+                        CargarState.etapa_actual,
+                        class_name="text-xs font-semibold text-[#00293F]",
+                    ),
+                    class_name="flex items-center gap-2",
                 ),
-                rx.el.span(
-                    CargarState.progreso_pct,
-                    "%",
-                    class_name="font-mono text-xs font-bold text-[#B85000]",
+                rx.el.div(
+                    rx.el.span(
+                        CargarState.tiempo_transcurrido,
+                        class_name="font-mono text-xs text-slate-500",
+                    ),
+                    rx.el.span(
+                        CargarState.progreso_pct,
+                        "%",
+                        class_name="font-mono text-xs font-bold text-[#B85000]",
+                    ),
+                    class_name="flex items-center gap-2.5",
                 ),
-                class_name="flex items-center justify-between gap-2",
+                class_name="flex flex-wrap items-center justify-between gap-2",
             ),
             rx.el.div(
                 rx.el.div(
                     style={"width": f"{CargarState.progreso_pct}%"},
-                    class_name="h-2.5 rounded-full bg-[#FF7D05] transition-all duration-300",
+                    class_name=rx.cond(
+                        CargarState.subiendo,
+                        (
+                            "h-2.5 rounded-full bg-[#FF7D05] transition-all duration-300 "
+                            "animate-pulse motion-reduce:animate-none"
+                        ),
+                        rx.cond(
+                            CargarState.error_msg != "",
+                            "h-2.5 rounded-full bg-[#B42318] transition-all duration-300",
+                            "h-2.5 rounded-full bg-emerald-600 transition-all duration-300",
+                        ),
+                    ),
                 ),
                 class_name="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-[#EDF5FA]",
+            ),
+            rx.cond(
+                CargarState.bitacora_eventos.length() > 0,  # type: ignore[attr-defined]
+                rx.el.ul(
+                    rx.foreach(CargarState.bitacora_eventos, _item_bitacora_carga),
+                    class_name="mt-3 space-y-1 border-t border-slate-100 pt-2.5",
+                ),
+                rx.fragment(),
             ),
             class_name="rounded-2xl border border-[#D8E2EA] bg-white p-4 shadow-xs",
         ),

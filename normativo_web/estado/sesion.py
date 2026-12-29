@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncGenerator
 from typing import Any
 from urllib.parse import quote
 
@@ -42,7 +43,7 @@ class SesionState(rx.State):
         )
 
     @rx.event
-    async def iniciar_sesion(self) -> Any:
+    async def iniciar_sesion(self) -> AsyncGenerator[Any, None]:
         """Autentica al usuario en Supabase Auth y valida perfil activo."""
         self.error_login = ""
         correo_limpio = self.login_correo.strip()
@@ -51,9 +52,10 @@ class SesionState(rx.State):
         if not correo_limpio or not contrasena:
             self.error_login = "Debes ingresar correo y contraseña."
             self.login_contrasena = ""
-            return None
+            return
 
         self.cargando_login = True
+        yield
         try:
             sesion = await asyncio.to_thread(
                 autenticar_usuario_supabase,
@@ -64,12 +66,14 @@ class SesionState(rx.State):
             self.error_login = str(exc)
             self.login_contrasena = ""
             self.cargando_login = False
-            return None
+            yield rx.toast.error(self.error_login, duration=5000)
+            return
         except Exception as exc:
             self.error_login = f"No se pudo iniciar sesión: {exc}"
             self.login_contrasena = ""
             self.cargando_login = False
-            return None
+            yield rx.toast.error(self.error_login, duration=5000)
+            return
 
         self._access_token = sesion.access_token
         self._refresh_token = sesion.refresh_token
@@ -83,7 +87,7 @@ class SesionState(rx.State):
         self.login_contrasena = ""
         self.error_login = ""
         self.cargando_login = False
-        return rx.redirect("/")
+        yield rx.redirect("/")
 
     @rx.event
     def cerrar_sesion(self) -> Any:

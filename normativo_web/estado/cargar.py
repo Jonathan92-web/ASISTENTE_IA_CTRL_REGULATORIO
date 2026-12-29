@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import tempfile
+import time
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 from uuid import uuid4
 
 import reflex as rx
@@ -15,6 +16,34 @@ from normativo_web.estado.sesion import SesionState
 
 _EXTENSIONES_PERMITIDAS: frozenset[str] = frozenset({".pdf", ".docx"})
 _MAX_BYTES_ARCHIVO = 50 * 1024 * 1024
+
+
+class BitacoraCargaItem(TypedDict):
+    """Hito compacto mostrado en la bitácora de carga manual."""
+
+    hora: str
+    texto: str
+    estado: str
+
+
+def _formatear_transcurrido_carga(inicio_monotonic: float) -> str:
+    segundos = max(int(time.monotonic() - inicio_monotonic), 0)
+    minutos, resto = divmod(segundos, 60)
+    return f"{minutos:02d}:{resto:02d}"
+
+
+def _agregar_hito_carga(
+    bitacora: list[BitacoraCargaItem],
+    texto: str,
+    estado: str,
+    tiempo_str: str,
+) -> list[BitacoraCargaItem]:
+    nuevo: BitacoraCargaItem = {
+        "hora": tiempo_str,
+        "texto": texto,
+        "estado": estado,
+    }
+    return [*bitacora, nuevo][-6:]
 
 
 class CargarState(SesionState):
@@ -32,6 +61,8 @@ class CargarState(SesionState):
     subiendo: bool = False
     progreso_pct: int = 0
     etapa_actual: str = ""
+    tiempo_transcurrido: str = "00:00"
+    bitacora_eventos: list[BitacoraCargaItem] = []
     error_msg: str = ""
     archivo_nombre_actual: str = ""
     documento_creado_id: str = ""
@@ -89,6 +120,8 @@ class CargarState(SesionState):
         """Limpia los datos del último procesamiento para cargar otro documento."""
         self.progreso_pct = 0
         self.etapa_actual = ""
+        self.tiempo_transcurrido = "00:00"
+        self.bitacora_eventos = []
         self.error_msg = ""
         self.archivo_nombre_actual = ""
         self.documento_creado_id = ""
@@ -109,7 +142,7 @@ class CargarState(SesionState):
 
         if not files:
             self.error_msg = "Debes seleccionar un archivo PDF o DOCX."
-            return None
+            return rx.toast.error(self.error_msg, duration=5000)
 
         archivo = files[0]
         nombre_original = str(archivo.filename or "documento").strip()
@@ -118,7 +151,7 @@ class CargarState(SesionState):
             self.error_msg = (
                 "Formato no soportado. Solo se admiten archivos .pdf y .docx."
             )
-            return None
+            return rx.toast.error(self.error_msg, duration=5000)
 
         self.limpiar_resultado()
         self.subiendo = True
@@ -133,21 +166,21 @@ class CargarState(SesionState):
             self.subiendo = False
             self.progreso_pct = 0
             self.etapa_actual = ""
-            return None
+            return rx.toast.error(self.error_msg, duration=5000)
 
         if not contenido:
             self.error_msg = "El archivo está vacío."
             self.subiendo = False
             self.progreso_pct = 0
             self.etapa_actual = ""
-            return None
+            return rx.toast.error(self.error_msg, duration=5000)
 
         if len(contenido) > _MAX_BYTES_ARCHIVO:
             self.error_msg = "El archivo supera el tamaño máximo permitido de 50 MiB."
             self.subiendo = False
             self.progreso_pct = 0
             self.etapa_actual = ""
-            return None
+            return rx.toast.error(self.error_msg, duration=5000)
 
         nombre_temp = f"normativo_upload_{uuid4().hex}{extension}"
         ruta_temp = Path(tempfile.gettempdir()) / nombre_temp
@@ -158,7 +191,7 @@ class CargarState(SesionState):
             self.subiendo = False
             self.progreso_pct = 0
             self.etapa_actual = ""
-            return None
+            return rx.toast.error(self.error_msg, duration=5000)
 
         self._ruta_archivo_temporal = str(ruta_temp)
         self.progreso_pct = 25
@@ -194,24 +227,76 @@ class CargarState(SesionState):
             return None
 
         ruta_temp = Path(ruta_str)
+        inicio_mono = time.monotonic()
+        loop = asyncio.get_running_loop()
+        cola: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+
+        def _reportar(evento: dict[str, Any]) -> None:
+            loop.call_soon_threadsafe(cola.put_nowait, dict(evento))
+
+        async with self:
+            self.tiempo_transcurrido = "00:00"
+            self.progreso_pct = 20
+            self.etapa_actual = "Leyendo archivo temporal..."
+            self.bitacora_eventos = [
+                {
+                    "hora": "00:00",
+                    "texto": f"Preparando {archivo_nombre}",
+                    "estado": "en_curso",
+                }
+            ]
+
+        async def _ejecutar_carga() -> dict[str, Any]:
+            try:
+                archivo_bytes = await asyncio.to_thread(ruta_temp.read_bytes)
+                return await asyncio.to_thread(
+                    procesar_documento_subido,
+                    usuario_id,
+                    archivo_bytes,
+                    archivo_nombre,
+                    metadata,
+                    on_progress=_reportar,
+                )
+            finally:
+                loop.call_soon_threadsafe(cola.put_nowait, None)
+
+        tarea = asyncio.create_task(_ejecutar_carga())
+
+        while True:
+            try:
+                evento = await asyncio.wait_for(cola.get(), timeout=1.0)
+            except TimeoutError:
+                async with self:
+                    self.tiempo_transcurrido = _formatear_transcurrido_carga(inicio_mono)
+                continue
+
+            if evento is None:
+                break
+
+            tiempo_str = _formatear_transcurrido_carga(inicio_mono)
+            async with self:
+                self.tiempo_transcurrido = tiempo_str
+                if "porcentaje" in evento and evento["porcentaje"] is not None:
+                    self.progreso_pct = max(
+                        self.progreso_pct,
+                        min(int(evento["porcentaje"]), 99),
+                    )
+                if evento.get("mensaje"):
+                    self.etapa_actual = str(evento["mensaje"])
+                hito = str(evento.get("hito") or "").strip()
+                if hito:
+                    estado_hito = str(evento.get("estado_hito") or "ok")
+                    self.bitacora_eventos = _agregar_hito_carga(
+                        self.bitacora_eventos,
+                        hito,
+                        estado_hito,
+                        tiempo_str,
+                    )
+
         resultado: dict[str, Any] | None = None
         error_texto = ""
         try:
-            async with self:
-                self.progreso_pct = 45
-                self.etapa_actual = "Subiendo a almacenamiento y ejecutando triage..."
-            archivo_bytes = await asyncio.to_thread(ruta_temp.read_bytes)
-
-            async with self:
-                self.progreso_pct = 70
-                self.etapa_actual = "Analizando contenido y generando propuesta con IA..."
-            resultado = await asyncio.to_thread(
-                procesar_documento_subido,
-                usuario_id,
-                archivo_bytes,
-                archivo_nombre,
-                metadata,
-            )
+            resultado = await tarea
         except Exception as exc:
             error_texto = f"Error al procesar el documento: {exc}"
         finally:
@@ -221,26 +306,56 @@ class CargarState(SesionState):
             except OSError:
                 pass
 
+        tiempo_final = _formatear_transcurrido_carga(inicio_mono)
         async with self:
             self._ruta_archivo_temporal = ""
+            self.tiempo_transcurrido = tiempo_final
             self.subiendo = False
             if error_texto:
                 self.error_msg = error_texto
                 self.progreso_pct = 0
                 self.etapa_actual = ""
-                return None
-
-            datos = dict(resultado or {})
-            self.documento_creado_id = str(datos.get("documento_id") or "")
-            self.resultado_estado = str(datos.get("estado") or "")
-            self.resultado_titulo = str(datos.get("titulo") or archivo_nombre)
-            self.aviso_duplicado = str(datos.get("aviso_duplicado") or "")
-            self.resultado_descartado = bool(datos.get("descartado"))
-            self.resultado_descarte_motivo = str(datos.get("descarte_motivo") or "")
-            self.progreso_pct = 100
-            self.etapa_actual = (
-                "Documento descartado por triage."
-                if self.resultado_descartado
-                else "Procesamiento completado. Listo para revisión."
+                self.bitacora_eventos = _agregar_hito_carga(
+                    self.bitacora_eventos,
+                    error_texto,
+                    "error",
+                    tiempo_final,
+                )
+            else:
+                datos = dict(resultado or {})
+                self.documento_creado_id = str(datos.get("documento_id") or "")
+                self.resultado_estado = str(datos.get("estado") or "")
+                self.resultado_titulo = str(datos.get("titulo") or archivo_nombre)
+                self.aviso_duplicado = str(datos.get("aviso_duplicado") or "")
+                self.resultado_descartado = bool(datos.get("descartado"))
+                self.resultado_descarte_motivo = str(datos.get("descarte_motivo") or "")
+                self.progreso_pct = 100
+                self.etapa_actual = (
+                    "Documento descartado por triage."
+                    if self.resultado_descartado
+                    else "Procesamiento completado. Listo para revisión."
+                )
+                self.bitacora_eventos = _agregar_hito_carga(
+                    self.bitacora_eventos,
+                    self.etapa_actual,
+                    "aviso" if self.resultado_descartado else "ok",
+                    tiempo_final,
+                )
+            descartado = self.resultado_descartado
+            duplicado = self.aviso_duplicado
+        if error_texto:
+            return rx.toast.error(error_texto, duration=5000)
+        if descartado:
+            return rx.toast.warning(
+                "Documento descartado por triage. Revisa el motivo en pantalla.",
+                duration=5500,
             )
-        return None
+        if duplicado:
+            return rx.toast.warning(
+                "Documento procesado con posible duplicado detectado.",
+                duration=5500,
+            )
+        return rx.toast.success(
+            "Documento procesado con IA. Listo para revisión.",
+            duration=4500,
+        )

@@ -7,10 +7,12 @@ from typing import Any
 import reflex as rx
 
 from normativo_web.componentes.shell import platform_shell
+from normativo_web.componentes.ui import contenido_boton_carga, spinner_carga
 from normativo_web.estado.fuentes import FuentesState
 
 _TH_CLS = (
-    "px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-white"
+    "px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-white "
+    "whitespace-nowrap"
 )
 
 
@@ -234,14 +236,21 @@ def _fila_fuente(fuente: dict[str, Any]) -> rx.Component:
                 rx.cond(
                     fuente["activa"],
                     rx.el.button(
-                        "Ejecutar",
+                        contenido_boton_carga(
+                            FuentesState.ejecutando_ingesta
+                            & (FuentesState.grupo_ejecutando == grupo),
+                            "Ejecutar",
+                            "Ejecutando...",
+                            size=13,
+                        ),
                         type="button",
                         on_click=lambda: FuentesState.ejecutar_ingesta_manual(grupo),
                         disabled=FuentesState.ejecutando_ingesta,
                         class_name=(
-                            "min-h-8 rounded-full border border-[#00293F]/20 bg-[#EDF5FA] "
-                            "px-3 py-1 text-xs font-semibold text-[#00293F] "
-                            "hover:bg-[#DFEEF7] disabled:opacity-50 cursor-pointer"
+                            "inline-flex min-h-8 items-center rounded-full border "
+                            "border-[#00293F]/20 bg-[#EDF5FA] px-3 py-1 text-xs "
+                            "font-semibold text-[#00293F] hover:bg-[#DFEEF7] "
+                            "disabled:opacity-50 cursor-pointer"
                         ),
                     ),
                     rx.el.span("—", class_name="text-xs text-slate-400"),
@@ -275,15 +284,15 @@ def _fila_run(run: dict[str, Any]) -> rx.Component:
         ),
         rx.el.td(
             rx.el.span(run["nuevos"], class_name="font-mono text-xs font-bold text-[#00293F]"),
-            class_name="px-4 py-3",
+            class_name="px-3 py-3",
         ),
         rx.el.td(
             rx.el.span(run["modificados"], class_name="font-mono text-xs text-slate-700"),
-            class_name="px-4 py-3",
+            class_name="px-3 py-3",
         ),
         rx.el.td(
             rx.el.span(run["descartados"], class_name="font-mono text-xs text-slate-700"),
-            class_name="px-4 py-3",
+            class_name="px-3 py-3",
         ),
         rx.el.td(
             rx.el.span(
@@ -294,9 +303,58 @@ def _fila_run(run: dict[str, Any]) -> rx.Component:
                     "font-mono text-xs text-slate-500",
                 ),
             ),
-            class_name="px-4 py-3",
+            class_name="px-3 py-3",
         ),
         class_name="border-b border-slate-100 hover:bg-[#F9FCFE] transition-colors",
+    )
+
+
+def _item_bitacora(item: dict[str, Any]) -> rx.Component:
+    marcador = rx.match(
+        item["estado"],
+        (
+            "ok",
+            rx.el.span("✓", class_name="font-mono text-xs font-bold text-emerald-700"),
+        ),
+        (
+            "aviso",
+            rx.el.span("!", class_name="font-mono text-xs font-bold text-[#B85000]"),
+        ),
+        (
+            "error",
+            rx.el.span("✕", class_name="font-mono text-xs font-bold text-[#B42318]"),
+        ),
+        rx.el.span("⟳", class_name="font-mono text-xs font-bold text-[#0F4C6E]"),
+    )
+    return rx.el.li(
+        rx.el.span(
+            item["hora"],
+            class_name="font-mono text-[11px] text-slate-500 shrink-0",
+        ),
+        marcador,
+        rx.el.span(
+            item["texto"],
+            class_name="text-xs text-slate-700 leading-snug",
+        ),
+        class_name="flex items-start gap-2",
+    )
+
+
+def _pill_contador(etiqueta: str, valor: Any, tono: str = "neutro") -> rx.Component:
+    clases = {
+        "neutro": "border-[#D8E2EA] bg-[#F9FCFE] text-[#00293F]",
+        "ok": "border-emerald-200 bg-emerald-50 text-emerald-900",
+        "aviso": "border-[#FF7D05]/40 bg-[#FFF4E8] text-[#7A3500]",
+        "error": "border-red-200 bg-[#FEF3F2] text-[#B42318]",
+    }.get(tono, "border-[#D8E2EA] bg-[#F9FCFE] text-[#00293F]")
+    return rx.el.span(
+        etiqueta,
+        ": ",
+        rx.el.strong(valor, class_name="font-mono font-bold"),
+        class_name=(
+            f"inline-flex items-center rounded-full border px-2.5 py-0.5 "
+            f"text-[11px] font-medium {clases}"
+        ),
     )
 
 
@@ -321,16 +379,13 @@ def pagina_fuentes() -> rx.Component:
             ),
         ),
         rx.el.button(
-            rx.icon(  # type: ignore[operator]
-                "play",
-                size=16,
-                class_name="shrink-0",
-                custom_attrs={"aria-hidden": "true"},
-            ),
-            rx.cond(
-                FuentesState.ejecutando_ingesta,
-                "Ejecutando ingesta...",
+            contenido_boton_carga(
+                FuentesState.ejecutando_ingesta
+                & (FuentesState.grupo_ejecutando == ""),
                 "Ejecutar ingesta ahora",
+                "Ejecutando ingesta...",
+                icono_normal="play",
+                size=16,
             ),
             type="button",
             on_click=lambda: FuentesState.ejecutar_ingesta_manual(""),
@@ -345,26 +400,101 @@ def pagina_fuentes() -> rx.Component:
     )
 
     progreso = rx.cond(
-        FuentesState.ejecutando_ingesta,
-        rx.el.div(
+        FuentesState.mostrar_panel_progreso,
+        rx.el.section(
             rx.el.div(
-                rx.el.p(
-                    FuentesState.mensaje_progreso,
-                    class_name="text-xs font-semibold text-[#00293F]",
+                rx.el.div(
+                    rx.cond(
+                        FuentesState.ejecutando_ingesta,
+                        spinner_carga(size=16, class_name="text-[#B85000]"),
+                        rx.icon(  # type: ignore[operator]
+                            "circle-check",
+                            size=16,
+                            class_name="shrink-0 text-emerald-700",
+                            custom_attrs={"aria-hidden": "true"},
+                        ),
+                    ),
+                    rx.el.span(
+                        FuentesState.fase_actual,
+                        class_name=(
+                            "inline-flex items-center rounded-full border "
+                            "border-[#00293F]/15 bg-[#EDF5FA] px-2.5 py-0.5 "
+                            "text-[11px] font-semibold text-[#00293F]"
+                        ),
+                    ),
+                    rx.el.span(
+                        FuentesState.tiempo_transcurrido,
+                        class_name="font-mono text-xs text-slate-500",
+                    ),
+                    class_name="flex flex-wrap items-center gap-2",
                 ),
-                rx.el.span(
-                    FuentesState.progreso_pct,
-                    "%",
-                    class_name="font-mono text-xs font-bold text-[#B85000]",
+                rx.el.div(
+                    rx.el.span(
+                        FuentesState.progreso_pct,
+                        "%",
+                        class_name="font-mono text-sm font-bold text-[#B85000]",
+                    ),
+                    rx.cond(
+                        FuentesState.ejecutando_ingesta,
+                        rx.fragment(),
+                        rx.el.button(
+                            "Ocultar",
+                            type="button",
+                            on_click=FuentesState.ocultar_panel_progreso,
+                            class_name=(
+                                "rounded-full border border-slate-300 bg-white "
+                                "px-2.5 py-0.5 text-[11px] font-semibold "
+                                "text-slate-600 hover:bg-slate-50 cursor-pointer"
+                            ),
+                        ),
+                    ),
+                    class_name="flex items-center gap-2.5",
                 ),
-                class_name="flex items-center justify-between gap-2",
+                class_name="flex flex-wrap items-center justify-between gap-2",
+            ),
+            rx.el.p(
+                FuentesState.mensaje_progreso,
+                class_name="mt-2 text-xs font-semibold text-[#00293F]",
             ),
             rx.el.div(
                 rx.el.div(
                     style={"width": f"{FuentesState.progreso_pct}%"},
-                    class_name="h-2 rounded-full bg-[#FF7D05] transition-all duration-300",
+                    class_name=rx.cond(
+                        FuentesState.ejecutando_ingesta,
+                        (
+                            "h-2.5 rounded-full bg-[#FF7D05] transition-all duration-300 "
+                            "animate-pulse motion-reduce:animate-none"
+                        ),
+                        "h-2.5 rounded-full bg-emerald-600 transition-all duration-300",
+                    ),
                 ),
-                class_name="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#EDF5FA]",
+                class_name="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-[#EDF5FA]",
+            ),
+            rx.el.div(
+                _pill_contador("Capturados", FuentesState.prog_capturados),
+                _pill_contador("Nuevos", FuentesState.prog_nuevos, "ok"),
+                _pill_contador("Analizados IA", FuentesState.prog_analizados),
+                _pill_contador("Descartados", FuentesState.prog_descartados, "aviso"),
+                _pill_contador("Errores", FuentesState.prog_errores, "error"),
+                class_name="mt-3 flex flex-wrap items-center gap-2",
+            ),
+            rx.cond(
+                FuentesState.bitacora_eventos.length() > 0,  # type: ignore[attr-defined]
+                rx.el.div(
+                    rx.el.p(
+                        "Bitácora de actividad",
+                        class_name=(
+                            "text-[10px] font-semibold uppercase tracking-wider "
+                            "text-slate-500"
+                        ),
+                    ),
+                    rx.el.ul(
+                        rx.foreach(FuentesState.bitacora_eventos, _item_bitacora),
+                        class_name="mt-1.5 space-y-1",
+                    ),
+                    class_name="mt-3 border-t border-slate-100 pt-3",
+                ),
+                rx.fragment(),
             ),
             class_name="rounded-2xl border border-[#D8E2EA] bg-white p-4 shadow-xs",
         ),
@@ -389,17 +519,6 @@ def pagina_fuentes() -> rx.Component:
                 rx.el.p(FuentesState.error_msg, class_name="text-sm text-[#B42318]"),
                 class_name="rounded-2xl border border-red-300 bg-[#FEF3F2] p-4",
                 custom_attrs={"role": "alert"},
-            ),
-            rx.fragment(),
-        ),
-        rx.cond(
-            FuentesState.mensaje_exito != "",
-            rx.el.div(
-                rx.el.p(
-                    FuentesState.mensaje_exito,
-                    class_name="text-sm font-semibold text-emerald-900",
-                ),
-                class_name="rounded-2xl border border-emerald-200 bg-emerald-50 p-4",
             ),
             rx.fragment(),
         ),

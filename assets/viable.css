@@ -240,10 +240,50 @@ body {
     outline: 2px solid Highlight;
     border-left: 4px solid Highlight;
   }
+
+  .viable-sidebar-nav {
+    scrollbar-color: auto;
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {
   html {
     scroll-behavior: smooth;
+  }
+}
+
+/* Scrollbar corporativo del menú lateral (DESIGN.md) */
+.viable-sidebar-nav {
+  --viable-sidebar-scroll-thumb: #527D97;
+  --viable-sidebar-scroll-track: #00293F;
+  color-scheme: dark;
+  scrollbar-width: thin;
+  scrollbar-color: var(--viable-sidebar-scroll-thumb) var(--viable-sidebar-scroll-track);
+}
+
+@media (prefers-contrast: more) {
+  .viable-sidebar-nav {
+    --viable-sidebar-scroll-thumb: #FF7D05;
+    --viable-sidebar-scroll-track: #001B2B;
+  }
+}
+
+@supports not (scrollbar-color: auto) {
+  .viable-sidebar-nav {
+    scrollbar-width: auto;
+  }
+
+  .viable-sidebar-nav::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .viable-sidebar-nav::-webkit-scrollbar-track {
+    background: var(--viable-sidebar-scroll-track);
+  }
+
+  .viable-sidebar-nav::-webkit-scrollbar-thumb {
+    background: var(--viable-sidebar-scroll-thumb);
+    border-radius: 9999px;
   }
 }

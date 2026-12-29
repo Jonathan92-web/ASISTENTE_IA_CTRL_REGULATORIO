@@ -211,7 +211,7 @@ def _contenido_sidebar(pagina_activa: str, es_drawer: bool = False) -> rx.Compon
         cabecera,
         rx.el.nav(
             *secciones,
-            class_name="flex-1 overflow-y-auto px-2 py-4 space-y-5",
+            class_name="viable-sidebar-nav flex-1 overflow-y-auto px-2 py-4 space-y-5",
             custom_attrs={"aria-label": "Navegación principal"},
         ),
         footer_usuario,

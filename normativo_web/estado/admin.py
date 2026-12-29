@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncGenerator
 from typing import Any, TypedDict
 
 import reflex as rx
@@ -85,7 +86,7 @@ class AdminState(SesionState):
     fuentes: list[FuenteAdminItem] = []
 
     cargando: bool = False
-    guardando: bool = False
+    accion_en_curso: str = ""
     error_msg: str = ""
     mensaje_exito: str = ""
 
@@ -261,14 +262,18 @@ class AdminState(SesionState):
         return None
 
     @rx.event
-    async def cambiar_rol_usuario(self, perfil_id: str, nuevo_rol: str) -> Any:
+    async def cambiar_rol_usuario(
+        self, perfil_id: str, nuevo_rol: str
+    ) -> AsyncGenerator[Any, None]:
         """Actualiza el rol de un perfil de usuario."""
         if not self.autenticado or not self.activo:
-            return rx.redirect("/login")
+            yield rx.redirect("/login")
+            return
 
-        self.guardando = True
+        self.accion_en_curso = f"rol:{perfil_id}"
         self.error_msg = ""
         self.mensaje_exito = ""
+        yield
         try:
             sb = self._cliente_usuario()
             await asyncio.to_thread(
@@ -280,23 +285,29 @@ class AdminState(SesionState):
             )
         except Exception as exc:
             self.error_msg = f"No se pudo cambiar el rol del usuario: {exc}"
-            self.guardando = False
-            return None
+            yield rx.toast.error(self.error_msg, duration=5000)
+            return
+        finally:
+            self.accion_en_curso = ""
 
-        self.guardando = False
         self.mensaje_exito = "Rol de usuario actualizado."
-        return await self.cargar_admin()
+        await self.cargar_admin()
+        yield rx.toast.success(self.mensaje_exito, duration=4000)
 
     @rx.event
-    async def toggle_usuario_activo(self, perfil_id: str, activo_actual: bool) -> Any:
+    async def toggle_usuario_activo(
+        self, perfil_id: str, activo_actual: bool
+    ) -> AsyncGenerator[Any, None]:
         """Activa o desactiva un perfil de usuario."""
         if not self.autenticado or not self.activo:
-            return rx.redirect("/login")
+            yield rx.redirect("/login")
+            return
 
-        self.guardando = True
+        self.accion_en_curso = f"toggle_usr:{perfil_id}"
         self.error_msg = ""
         self.mensaje_exito = ""
         nuevo_estado = not bool(activo_actual)
+        yield
         try:
             sb = self._cliente_usuario()
             await asyncio.to_thread(
@@ -308,31 +319,36 @@ class AdminState(SesionState):
             )
         except Exception as exc:
             self.error_msg = f"No se pudo actualizar el estado del usuario: {exc}"
-            self.guardando = False
-            return None
+            yield rx.toast.error(self.error_msg, duration=5000)
+            return
+        finally:
+            self.accion_en_curso = ""
 
-        self.guardando = False
         self.mensaje_exito = (
             "Usuario activado." if nuevo_estado else "Usuario desactivado."
         )
-        return await self.cargar_admin()
+        await self.cargar_admin()
+        yield rx.toast.success(self.mensaje_exito, duration=4000)
 
     @rx.event
-    async def invitar_usuario(self) -> Any:
+    async def invitar_usuario(self) -> AsyncGenerator[Any, None]:
         """Envía una invitación y crea el perfil inicial del usuario."""
         if not self.autenticado or not self.activo:
-            return rx.redirect("/login")
+            yield rx.redirect("/login")
+            return
 
         email = self.inv_email.strip()
         nombre = self.inv_nombre.strip()
         iniciales = self.inv_iniciales.strip().upper()
         if not email or not nombre:
             self.error_msg = "Debes ingresar correo y nombre del usuario."
-            return None
+            yield rx.toast.error(self.error_msg, duration=5000)
+            return
 
-        self.guardando = True
+        self.accion_en_curso = "invitar"
         self.error_msg = ""
         self.mensaje_exito = ""
+        yield
         try:
             sb = self._cliente_usuario()
             await asyncio.to_thread(
@@ -346,29 +362,33 @@ class AdminState(SesionState):
             )
         except Exception as exc:
             self.error_msg = f"No se pudo invitar al usuario: {exc}"
-            self.guardando = False
-            return None
+            yield rx.toast.error(self.error_msg, duration=5000)
+            return
+        finally:
+            self.accion_en_curso = ""
 
         self.inv_email = ""
         self.inv_nombre = ""
         self.inv_iniciales = ""
         self.inv_rol = "analista"
-        self.guardando = False
         self.mensaje_exito = f"Invitación enviada a {email}."
-        return await self.cargar_admin()
+        await self.cargar_admin()
+        yield rx.toast.success(self.mensaje_exito, duration=4000)
 
     @rx.event
-    async def guardar_fuente(self) -> Any:
+    async def guardar_fuente(self) -> AsyncGenerator[Any, None]:
         """Crea o actualiza una fuente de captura según `f_edit_id`."""
         if not self.autenticado or not self.activo:
-            return rx.redirect("/login")
+            yield rx.redirect("/login")
+            return
 
         entidad = self.f_entidad.strip()
         nombre = self.f_nombre.strip()
         url = self.f_url.strip()
         if not entidad or not nombre or not url:
             self.error_msg = "Entidad, nombre y URL son obligatorios para la fuente."
-            return None
+            yield rx.toast.error(self.error_msg, duration=5000)
+            return
 
         payload: dict[str, Any] = {
             "entidad": entidad,
@@ -382,10 +402,11 @@ class AdminState(SesionState):
             "notas": self.f_notas.strip() or None,
         }
 
-        self.guardando = True
+        self.accion_en_curso = "guardar_fuente"
         self.error_msg = ""
         self.mensaje_exito = ""
         editando = bool(self.f_edit_id.strip())
+        yield
         try:
             sb = self._cliente_usuario()
             if editando:
@@ -405,28 +426,34 @@ class AdminState(SesionState):
                 )
         except Exception as exc:
             self.error_msg = f"No se pudo guardar la fuente: {exc}"
-            self.guardando = False
-            return None
+            yield rx.toast.error(self.error_msg, duration=5000)
+            return
+        finally:
+            self.accion_en_curso = ""
 
         self.limpiar_form_fuente()
-        self.guardando = False
         self.mensaje_exito = (
             "Fuente actualizada correctamente."
             if editando
             else "Fuente creada correctamente."
         )
-        return await self.cargar_admin()
+        await self.cargar_admin()
+        yield rx.toast.success(self.mensaje_exito, duration=4000)
 
     @rx.event
-    async def toggle_fuente(self, fuente_id: str, activa_actual: bool) -> Any:
+    async def toggle_fuente(
+        self, fuente_id: str, activa_actual: bool
+    ) -> AsyncGenerator[Any, None]:
         """Activa o desactiva una fuente del catálogo."""
         if not self.autenticado or not self.activo:
-            return rx.redirect("/login")
+            yield rx.redirect("/login")
+            return
 
-        self.guardando = True
+        self.accion_en_curso = f"toggle_fuente:{fuente_id}"
         self.error_msg = ""
         self.mensaje_exito = ""
         nuevo_estado = not bool(activa_actual)
+        yield
         try:
             sb = self._cliente_usuario()
             await asyncio.to_thread(
@@ -438,11 +465,13 @@ class AdminState(SesionState):
             )
         except Exception as exc:
             self.error_msg = f"No se pudo cambiar el estado de la fuente: {exc}"
-            self.guardando = False
-            return None
+            yield rx.toast.error(self.error_msg, duration=5000)
+            return
+        finally:
+            self.accion_en_curso = ""
 
-        self.guardando = False
         self.mensaje_exito = (
             "Fuente activada." if nuevo_estado else "Fuente desactivada."
         )
-        return await self.cargar_admin()
+        await self.cargar_admin()
+        yield rx.toast.success(self.mensaje_exito, duration=4000)

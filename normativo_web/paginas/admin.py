@@ -8,6 +8,7 @@ import reflex as rx
 
 from normativo_web.componentes.badges import badge_rol
 from normativo_web.componentes.shell import platform_shell
+from normativo_web.componentes.ui import contenido_boton_carga
 from normativo_web.estado.admin import AdminState
 
 _TH_CLS = (
@@ -69,7 +70,7 @@ def _fila_usuario(usuario: dict[str, Any]) -> rx.Component:
                     rx.el.option("Admin", value="admin"),
                     value=usuario["rol"],
                     on_change=lambda v: AdminState.cambiar_rol_usuario(uid, v),
-                    disabled=AdminState.guardando,
+                    disabled=AdminState.accion_en_curso != "",
                     class_name="viable-input mt-1.5 min-h-9 bg-white px-2.5 text-xs",
                 ),
                 class_name="flex flex-col items-start",
@@ -98,14 +99,19 @@ def _fila_usuario(usuario: dict[str, Any]) -> rx.Component:
         ),
         rx.el.td(
             rx.el.button(
-                rx.cond(activo, "Desactivar", "Activar"),
+                contenido_boton_carga(
+                    AdminState.accion_en_curso == f"toggle_usr:{uid}",
+                    rx.cond(activo, "Desactivar", "Activar"),
+                    "Actualizando...",
+                    size=13,
+                ),
                 type="button",
                 on_click=lambda: AdminState.toggle_usuario_activo(uid, activo),
-                disabled=AdminState.guardando,
+                disabled=AdminState.accion_en_curso != "",
                 class_name=(
-                    "min-h-8 rounded-full border border-slate-300 bg-white "
-                    "px-3 py-1 text-xs font-semibold text-[#00293F] "
-                    "hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+                    "inline-flex min-h-8 items-center rounded-full border "
+                    "border-slate-300 bg-white px-3 py-1 text-xs font-semibold "
+                    "text-[#00293F] hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
                 ),
             ),
             class_name="px-4 py-3 align-top",
@@ -173,13 +179,18 @@ def _seccion_usuarios() -> rx.Component:
             ),
             rx.el.div(
                 rx.el.button(
-                    "Enviar invitación",
+                    contenido_boton_carga(
+                        AdminState.accion_en_curso == "invitar",
+                        "Enviar invitación",
+                        "Enviando...",
+                        size=14,
+                    ),
                     type="button",
                     on_click=AdminState.invitar_usuario,
-                    disabled=AdminState.guardando,
+                    disabled=AdminState.accion_en_curso != "",
                     class_name=(
-                        "min-h-10 rounded-full bg-[#FF7D05] px-5 py-2 text-xs "
-                        "font-bold text-[#00293F] hover:bg-[#E86F00] "
+                        "inline-flex min-h-10 items-center rounded-full bg-[#FF7D05] "
+                        "px-5 py-2 text-xs font-bold text-[#00293F] hover:bg-[#E86F00] "
                         "disabled:opacity-60 cursor-pointer"
                     ),
                 ),
@@ -295,14 +306,19 @@ def _fila_fuente_admin(fuente: dict[str, Any]) -> rx.Component:
                     ),
                 ),
                 rx.el.button(
-                    rx.cond(activa, "Desactivar", "Activar"),
+                    contenido_boton_carga(
+                        AdminState.accion_en_curso == f"toggle_fuente:{fid}",
+                        rx.cond(activa, "Desactivar", "Activar"),
+                        "Actualizando...",
+                        size=13,
+                    ),
                     type="button",
                     on_click=lambda: AdminState.toggle_fuente(fid, activa),
-                    disabled=AdminState.guardando,
+                    disabled=AdminState.accion_en_curso != "",
                     class_name=(
-                        "min-h-8 rounded-full border border-slate-300 bg-white "
-                        "px-3 py-1 text-xs font-semibold text-[#00293F] "
-                        "hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+                        "inline-flex min-h-8 items-center rounded-full border "
+                        "border-slate-300 bg-white px-3 py-1 text-xs font-semibold "
+                        "text-[#00293F] hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
                     ),
                 ),
                 class_name="flex items-center gap-1.5",
@@ -455,17 +471,22 @@ def _seccion_fuentes() -> rx.Component:
             ),
             rx.el.div(
                 rx.el.button(
-                    rx.cond(
-                        AdminState.f_edit_id != "",
-                        "Guardar cambios",
-                        "Crear fuente",
+                    contenido_boton_carga(
+                        AdminState.accion_en_curso == "guardar_fuente",
+                        rx.cond(
+                            AdminState.f_edit_id != "",
+                            "Guardar cambios",
+                            "Crear fuente",
+                        ),
+                        "Guardando...",
+                        size=14,
                     ),
                     type="button",
                     on_click=AdminState.guardar_fuente,
-                    disabled=AdminState.guardando,
+                    disabled=AdminState.accion_en_curso != "",
                     class_name=(
-                        "min-h-10 rounded-full bg-[#FF7D05] px-5 py-2 text-xs "
-                        "font-bold text-[#00293F] hover:bg-[#E86F00] "
+                        "inline-flex min-h-10 items-center rounded-full bg-[#FF7D05] "
+                        "px-5 py-2 text-xs font-bold text-[#00293F] hover:bg-[#E86F00] "
                         "disabled:opacity-60 cursor-pointer"
                     ),
                 ),
@@ -505,17 +526,6 @@ def pagina_admin() -> rx.Component:
                 rx.el.p(AdminState.error_msg, class_name="text-sm text-[#B42318]"),
                 class_name="rounded-2xl border border-red-300 bg-[#FEF3F2] p-4",
                 custom_attrs={"role": "alert"},
-            ),
-            rx.fragment(),
-        ),
-        rx.cond(
-            AdminState.mensaje_exito != "",
-            rx.el.div(
-                rx.el.p(
-                    AdminState.mensaje_exito,
-                    class_name="text-sm font-semibold text-emerald-900",
-                ),
-                class_name="rounded-2xl border border-emerald-200 bg-emerald-50 p-4",
             ),
             rx.fragment(),
         ),

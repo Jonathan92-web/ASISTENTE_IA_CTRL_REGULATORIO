@@ -754,3 +754,81 @@ def test_guardar_edicion_registro_acepta_highlights_canonico_y_legacy() -> None:
     assert res_legacy["registro"]["highlights"]["ideas"] == [
         {"etiqueta": "Alcance", "texto": "Aplica a usuarios.", "sub": []}
     ]
+
+
+def test_componentes_ui_carga_se_construyen() -> None:
+    import reflex as rx
+
+    from normativo_web.componentes.ui import contenido_boton_carga, spinner_carga
+
+    sp = spinner_carga(size=14)
+    btn_content = contenido_boton_carga(
+        rx.Var.create(False),
+        "Guardar cambios",
+        "Guardando...",
+        icono_normal="save",
+    )
+    assert sp is not None
+    assert btn_content is not None
+
+
+async def test_documentos_state_guardar_y_aprobar_emiten_loading_y_toast() -> None:
+    from reflex_base.event import EventSpec
+
+    from normativo_web.estado.documentos import DocumentosState
+
+    estado = DocumentosState(_reflex_internal_init=True)
+    estado.documento_seleccionado_id = "doc-1"
+    estado.usuario_id = "u-1"
+    estado._access_token = "tok"
+    estado._refresh_token = "ref"
+    estado.edit_titulo = "Nuevo título"
+
+    with (
+        patch(
+            "normativo_web.estado.documentos.crear_cliente_supabase_usuario",
+            return_value=_SupabaseFake(),
+        ),
+        patch(
+            "normativo_web.estado.documentos.guardar_edicion_registro",
+            return_value={"registro": {"titulo": "Nuevo título"}, "advertencias": []},
+        ),
+    ):
+        eventos_guardar = [ev async for ev in estado.guardar_cambios()]
+
+    assert len(eventos_guardar) == 2
+    assert eventos_guardar[0] is None
+    assert isinstance(eventos_guardar[1], EventSpec)
+    assert estado.accion_en_curso == ""
+    assert estado.mensaje_exito == "Cambios guardados correctamente."
+
+    estados_observados: list[str] = []
+    with (
+        patch(
+            "normativo_web.estado.documentos.crear_cliente_supabase_usuario",
+            return_value=_SupabaseFake(),
+        ),
+        patch(
+            "normativo_web.estado.documentos.cambiar_estado_y_obtener_detalle",
+            return_value={
+                "transicion": {"estado_nuevo": "aprobado"},
+                "detalle": {
+                    "registro": {"titulo": "Nuevo título"},
+                    "documento": {"id": "doc-1", "estado": "aprobado"},
+                    "relaciones": [],
+                    "advertencias": [],
+                    "aviso_relevancia_ninguna": False,
+                },
+            },
+        ),
+    ):
+        eventos_aprobar: list[Any] = []
+        async for ev in estado.aprobar_registro():
+            estados_observados.append(estado.accion_en_curso)
+            eventos_aprobar.append(ev)
+
+    assert estados_observados[0] == "aprobar"
+    assert len(eventos_aprobar) == 2
+    assert isinstance(eventos_aprobar[1], EventSpec)
+    assert estado.accion_en_curso == ""
+    assert estado.mensaje_exito == "Registro aprobado."

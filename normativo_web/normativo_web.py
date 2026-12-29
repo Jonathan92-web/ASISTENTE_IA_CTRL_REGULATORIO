@@ -32,6 +32,11 @@ from normativo_web.paginas.trazabilidad import pagina_trazabilidad
 app = rx.App(
     stylesheets=[GOOGLE_FONTS_URL, "/viable.css"],
     html_lang="es",
+    toaster=rx.toast.provider(
+        position="top-right",
+        rich_colors=True,
+        close_button=True,
+    ),
 )
 
 # Autenticación

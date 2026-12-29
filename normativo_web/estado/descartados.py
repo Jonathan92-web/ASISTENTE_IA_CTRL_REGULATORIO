@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncGenerator
 from typing import Any, TypedDict
 
 import reflex as rx
@@ -163,26 +164,29 @@ class DescartadosState(SesionState):
         return await self.cargar_descartados()
 
     @rx.event
-    async def restaurar(self, documento_id: str) -> Any:
+    async def restaurar(self, documento_id: str) -> AsyncGenerator[Any, None]:
         """Restaura un documento descartado a `pendiente_revision`."""
         if not self.autenticado or not self.activo:
-            return rx.redirect("/login")
+            yield rx.redirect("/login")
+            return
 
         doc_id = documento_id.strip()
         if not doc_id:
-            return None
+            return
 
         self.restaurando_id = doc_id
         self.error_msg = ""
         self.mensaje_exito = ""
         self.aviso_ia = ""
+        yield
         try:
             sb = self._cliente_usuario()
             resultado = await asyncio.to_thread(restaurar_descartado, sb, doc_id)
         except Exception as exc:
             self.error_msg = f"No se pudo restaurar el documento: {exc}"
             self.restaurando_id = ""
-            return None
+            yield rx.toast.error(self.error_msg, duration=5000)
+            return
 
         self.ultimo_restaurado_id = doc_id
         aviso = str(resultado.get("aviso_ia") or "").strip()
@@ -194,4 +198,8 @@ class DescartadosState(SesionState):
         else:
             self.mensaje_exito = "Documento restaurado a pendiente de revisión."
         self.restaurando_id = ""
-        return await self.cargar_descartados()
+        await self.cargar_descartados()
+        if aviso:
+            yield rx.toast.warning(f"{self.mensaje_exito} {aviso}", duration=6000)
+        else:
+            yield rx.toast.success(self.mensaje_exito, duration=4000)

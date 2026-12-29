@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Any, TypedDict
 
 import reflex as rx
@@ -13,6 +14,41 @@ from normativo.servicios_web import (
     obtener_salud_fuentes,
 )
 from normativo_web.estado.sesion import SesionState
+
+
+class BitacoraItem(TypedDict):
+    """Hito compacto mostrado en la bitácora en vivo de ingesta."""
+
+    hora: str
+    texto: str
+    estado: str
+
+
+_MAPA_FASE_ETIQUETA: dict[str, str] = {
+    "captura": "Captura",
+    "ia": "Análisis IA",
+    "cierre": "Cierre",
+}
+
+
+def _formatear_transcurrido(inicio_monotonic: float) -> str:
+    segundos = max(int(time.monotonic() - inicio_monotonic), 0)
+    minutos, resto = divmod(segundos, 60)
+    return f"{minutos:02d}:{resto:02d}"
+
+
+def _agregar_hito(
+    bitacora: list[BitacoraItem],
+    texto: str,
+    estado: str,
+    tiempo_str: str,
+) -> list[BitacoraItem]:
+    nuevo: BitacoraItem = {
+        "hora": tiempo_str,
+        "texto": texto,
+        "estado": estado,
+    }
+    return [*bitacora, nuevo][-8:]
 
 
 class FuenteItem(TypedDict):
@@ -153,11 +189,29 @@ class FuentesState(SesionState):
 
     cargando: bool = False
     ejecutando_ingesta: bool = False
+    grupo_ejecutando: str = ""
+    mostrar_panel_progreso: bool = False
+    fase_actual: str = ""
+    tiempo_transcurrido: str = "00:00"
     progreso_pct: int = 0
     mensaje_progreso: str = ""
+    bitacora_eventos: list[BitacoraItem] = []
+    prog_capturados: int = 0
+    prog_nuevos: int = 0
+    prog_analizados: int = 0
+    prog_descartados: int = 0
+    prog_errores: int = 0
+    prog_doc_actual: int = 0
+    prog_doc_total: int = 0
     error_msg: str = ""
     mensaje_exito: str = ""
     corrida_en_curso_texto: str = ""
+
+    @rx.event
+    def ocultar_panel_progreso(self) -> None:
+        """Oculta el panel de progreso una vez finalizada la corrida."""
+        if not self.ejecutando_ingesta:
+            self.mostrar_panel_progreso = False
 
     @rx.event
     async def cargar_fuentes(self) -> Any:
@@ -181,9 +235,10 @@ class FuentesState(SesionState):
 
     @rx.event(background=True)
     async def ejecutar_ingesta_manual(self, grupo_fuente: str = "") -> Any:
-        """Ejecuta ingesta y procesamiento IA manual en segundo plano."""
+        """Ejecuta ingesta y procesamiento IA manual con progreso en vivo."""
         grupo_limpio = grupo_fuente.strip()
         etiqueta = grupo_limpio if grupo_limpio else "todas las fuentes ligeras"
+        inicio_mono = time.monotonic()
 
         async with self:
             if not self.autenticado or not self.activo:
@@ -191,23 +246,101 @@ class FuentesState(SesionState):
             if self.ejecutando_ingesta:
                 return None
             self.ejecutando_ingesta = True
-            self.progreso_pct = 15
+            self.grupo_ejecutando = grupo_limpio
+            self.mostrar_panel_progreso = True
+            self.fase_actual = "Captura"
+            self.tiempo_transcurrido = "00:00"
+            self.progreso_pct = 5
             self.mensaje_progreso = f"Iniciando ingesta manual para {etiqueta}..."
+            self.bitacora_eventos = [
+                {
+                    "hora": "00:00",
+                    "texto": f"Ingesta manual iniciada ({etiqueta})",
+                    "estado": "en_curso",
+                }
+            ]
+            self.prog_capturados = 0
+            self.prog_nuevos = 0
+            self.prog_analizados = 0
+            self.prog_descartados = 0
+            self.prog_errores = 0
+            self.prog_doc_actual = 0
+            self.prog_doc_total = 0
             self.error_msg = ""
             self.mensaje_exito = ""
+
+        loop = asyncio.get_running_loop()
+        cola: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+
+        def _reportar(evento: dict[str, Any]) -> None:
+            loop.call_soon_threadsafe(cola.put_nowait, dict(evento))
+
+        async def _ejecutar_pipeline() -> dict[str, Any]:
+            try:
+                return await asyncio.to_thread(
+                    disparar_ingesta_y_proceso_manual,
+                    grupo_limpio or None,
+                    on_progress=_reportar,
+                )
+            finally:
+                loop.call_soon_threadsafe(cola.put_nowait, None)
+
+        tarea = asyncio.create_task(_ejecutar_pipeline())
+
+        while True:
+            try:
+                evento = await asyncio.wait_for(cola.get(), timeout=1.0)
+            except TimeoutError:
+                async with self:
+                    self.tiempo_transcurrido = _formatear_transcurrido(inicio_mono)
+                continue
+
+            if evento is None:
+                break
+
+            tiempo_str = _formatear_transcurrido(inicio_mono)
+            async with self:
+                self.tiempo_transcurrido = tiempo_str
+                fase_raw = str(evento.get("fase") or "").strip().lower()
+                if fase_raw in _MAPA_FASE_ETIQUETA:
+                    self.fase_actual = _MAPA_FASE_ETIQUETA[fase_raw]
+                if "porcentaje" in evento and evento["porcentaje"] is not None:
+                    self.progreso_pct = max(
+                        self.progreso_pct,
+                        min(int(evento["porcentaje"]), 99),
+                    )
+                if evento.get("mensaje"):
+                    self.mensaje_progreso = str(evento["mensaje"])
+                if "doc_actual" in evento:
+                    self.prog_doc_actual = int(evento.get("doc_actual") or 0)
+                if "doc_total" in evento:
+                    self.prog_doc_total = int(evento.get("doc_total") or 0)
+                contadores = evento.get("contadores")
+                if isinstance(contadores, dict):
+                    if "capturados" in contadores:
+                        self.prog_capturados = int(contadores["capturados"] or 0)
+                    if "nuevos" in contadores:
+                        self.prog_nuevos = int(contadores["nuevos"] or 0)
+                    if "analizados" in contadores:
+                        self.prog_analizados = int(contadores["analizados"] or 0)
+                    if "descartados" in contadores:
+                        self.prog_descartados = int(contadores["descartados"] or 0)
+                    if "errores" in contadores:
+                        self.prog_errores = int(contadores["errores"] or 0)
+                hito = str(evento.get("hito") or "").strip()
+                if hito:
+                    estado_hito = str(evento.get("estado_hito") or "ok")
+                    self.bitacora_eventos = _agregar_hito(
+                        self.bitacora_eventos,
+                        hito,
+                        estado_hito,
+                        tiempo_str,
+                    )
 
         resultado: dict[str, Any] | None = None
         error_texto = ""
         try:
-            async with self:
-                self.progreso_pct = 35
-                self.mensaje_progreso = (
-                    "Capturando normativa y procesando documentos nuevos con IA..."
-                )
-            resultado = await asyncio.to_thread(
-                disparar_ingesta_y_proceso_manual,
-                grupo_limpio or None,
-            )
+            resultado = await tarea
         except CorridaBloqueadaError as exc:
             error_texto = (
                 "Ya hay una corrida de scraping en curso. "
@@ -221,27 +354,57 @@ class FuentesState(SesionState):
         salud_actualizada: dict[str, Any] | None = None
         try:
             async with self:
-                self.progreso_pct = 85
+                self.fase_actual = "Cierre"
+                self.progreso_pct = max(self.progreso_pct, 96)
+                self.tiempo_transcurrido = _formatear_transcurrido(inicio_mono)
                 self.mensaje_progreso = "Actualizando estado de salud de fuentes..."
                 sb = self._cliente_usuario()
             salud_actualizada = await asyncio.to_thread(obtener_salud_fuentes, sb)
         except Exception:
             salud_actualizada = None
 
+        tiempo_final = _formatear_transcurrido(inicio_mono)
         async with self:
+            self.tiempo_transcurrido = tiempo_final
             if salud_actualizada is not None:
                 _aplicar_salud_a_estado(self, salud_actualizada)
             if error_texto:
                 self.error_msg = error_texto
-                self.progreso_pct = 0
-                self.mensaje_progreso = ""
+                self.mensaje_progreso = error_texto
+                self.bitacora_eventos = _agregar_hito(
+                    self.bitacora_eventos,
+                    error_texto,
+                    "error",
+                    tiempo_final,
+                )
             else:
                 ingesta = dict((resultado or {}).get("ingesta") or {})
+                proceso = dict((resultado or {}).get("proceso") or {})
                 nuevos = int(ingesta.get("nuevos") or 0)
+                pendientes = int(proceso.get("pendientes_revision") or 0)
+                descartados = int(proceso.get("descartados") or 0)
+                self.prog_nuevos = nuevos
+                self.prog_analizados = int(proceso.get("procesados") or 0)
+                self.prog_descartados = descartados
                 self.progreso_pct = 100
-                self.mensaje_progreso = "Ingesta manual completada."
-                self.mensaje_exito = (
-                    f"Ingesta manual completada ({nuevos} documento(s) nuevo(s))."
+                self.fase_actual = "Completada"
+                self.mensaje_progreso = (
+                    f"Ingesta completada en {tiempo_final}: {nuevos} nuevo(s), "
+                    f"{pendientes} pendiente(s) de revisión, {descartados} descartado(s)."
+                )
+                self.mensaje_exito = self.mensaje_progreso
+                self.bitacora_eventos = _agregar_hito(
+                    self.bitacora_eventos,
+                    (
+                        f"Corrida finalizada ({nuevos} nuevos, "
+                        f"{pendientes} a revisión, {descartados} desc.)"
+                    ),
+                    "ok",
+                    tiempo_final,
                 )
             self.ejecutando_ingesta = False
-        return None
+            self.grupo_ejecutando = ""
+            mensaje_ok = self.mensaje_exito
+        if error_texto:
+            return rx.toast.error(error_texto, duration=6000)
+        return rx.toast.success(mensaje_ok, duration=5000)

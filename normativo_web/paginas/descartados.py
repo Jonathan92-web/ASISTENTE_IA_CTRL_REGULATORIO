@@ -7,6 +7,7 @@ from typing import Any
 import reflex as rx
 
 from normativo_web.componentes.shell import platform_shell
+from normativo_web.componentes.ui import contenido_boton_carga
 from normativo_web.estado.descartados import DescartadosState
 from normativo_web.estilos import ETIQUETAS_ENTIDAD_EMISORA
 
@@ -154,18 +155,19 @@ def _fila_descartado(item: dict[str, Any]) -> rx.Component:
         ),
         rx.el.td(
             rx.el.button(
-                rx.cond(
+                contenido_boton_carga(
                     DescartadosState.restaurando_id == doc_id,
-                    "Restaurando...",
                     "Restaurar a revisión",
+                    "Restaurando...",
+                    size=14,
                 ),
                 type="button",
                 on_click=lambda: DescartadosState.restaurar(doc_id),
-                disabled=DescartadosState.restaurando_id == doc_id,
+                disabled=DescartadosState.restaurando_id != "",
                 class_name=(
-                    "min-h-9 rounded-full bg-[#FF7D05] px-3.5 py-1.5 text-xs "
-                    "font-bold text-[#00293F] hover:bg-[#E86F00] "
-                    "disabled:opacity-60 whitespace-nowrap cursor-pointer"
+                    "inline-flex min-h-9 items-center rounded-full bg-[#FF7D05] "
+                    "px-3.5 py-1.5 text-xs font-bold text-[#00293F] "
+                    "hover:bg-[#E86F00] disabled:opacity-60 whitespace-nowrap cursor-pointer"
                 ),
             ),
             class_name="px-4 py-3 align-top",
@@ -187,12 +189,12 @@ def pagina_descartados() -> rx.Component:
             rx.fragment(),
         ),
         rx.cond(
-            DescartadosState.mensaje_exito != "",
+            DescartadosState.ultimo_restaurado_id != "",
             rx.el.div(
                 rx.el.div(
                     rx.el.p(
-                        DescartadosState.mensaje_exito,
-                        class_name="text-sm font-semibold text-emerald-900",
+                        "Último documento restaurado disponible en revisión.",
+                        class_name="text-sm font-semibold text-[#00293F]",
                     ),
                     rx.cond(
                         DescartadosState.aviso_ia != "",
@@ -204,22 +206,18 @@ def pagina_descartados() -> rx.Component:
                     ),
                     class_name="min-w-0",
                 ),
-                rx.cond(
-                    DescartadosState.ultimo_restaurado_id != "",
-                    rx.el.a(
-                        "Abrir documento restaurado",
-                        href=f"/documentos/{DescartadosState.ultimo_restaurado_id}",
-                        class_name=(
-                            "inline-flex min-h-9 items-center rounded-full bg-[#00293F] "
-                            "px-4 py-1.5 text-xs font-semibold text-white "
-                            "hover:bg-[#003A59] whitespace-nowrap"
-                        ),
+                rx.el.a(
+                    "Abrir documento restaurado",
+                    href=f"/documentos/{DescartadosState.ultimo_restaurado_id}",
+                    class_name=(
+                        "inline-flex min-h-9 items-center rounded-full bg-[#00293F] "
+                        "px-4 py-1.5 text-xs font-semibold text-white "
+                        "hover:bg-[#003A59] whitespace-nowrap"
                     ),
-                    rx.fragment(),
                 ),
                 class_name=(
                     "flex flex-wrap items-center justify-between gap-3 "
-                    "rounded-2xl border border-emerald-200 bg-emerald-50 p-4"
+                    "rounded-2xl border border-[#D8E2EA] bg-white p-4 shadow-xs"
                 ),
             ),
             rx.fragment(),

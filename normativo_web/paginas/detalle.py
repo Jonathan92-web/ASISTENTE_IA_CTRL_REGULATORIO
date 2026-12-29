@@ -12,6 +12,7 @@ from normativo_web.componentes.badges import (
     badge_relevancia,
 )
 from normativo_web.componentes.shell import platform_shell
+from normativo_web.componentes.ui import contenido_boton_carga
 from normativo_web.estado.documentos import DocumentosState
 from normativo_web.estilos import (
     ETIQUETAS_ACTIVIDAD,
@@ -552,22 +553,36 @@ def _fila_relacion(rel: dict[str, Any]) -> rx.Component:
                     rel["revisada"],
                     rx.fragment(),
                     rx.el.button(
-                        "Confirmar",
+                        contenido_boton_carga(
+                            DocumentosState.accion_en_curso == f"rel_confirmar:{rel_id}",
+                            "Confirmar",
+                            "Confirmando...",
+                            size=13,
+                        ),
                         type="button",
                         on_click=lambda: DocumentosState.confirmar_relacion(rel_id),
+                        disabled=DocumentosState.accion_en_curso != "",
                         class_name=(
-                            "rounded-full bg-emerald-600 px-3 py-1 text-xs "
-                            "font-semibold text-white hover:bg-emerald-700 cursor-pointer"
+                            "inline-flex items-center rounded-full bg-emerald-600 px-3 py-1 "
+                            "text-xs font-semibold text-white hover:bg-emerald-700 "
+                            "disabled:opacity-60 cursor-pointer"
                         ),
                     ),
                 ),
                 rx.el.button(
-                    "Eliminar",
+                    contenido_boton_carga(
+                        DocumentosState.accion_en_curso == f"rel_eliminar:{rel_id}",
+                        "Eliminar",
+                        "Eliminando...",
+                        size=13,
+                    ),
                     type="button",
                     on_click=lambda: DocumentosState.eliminar_relacion(rel_id),
+                    disabled=DocumentosState.accion_en_curso != "",
                     class_name=(
-                        "rounded-full border border-red-200 bg-[#FEF3F2] px-3 py-1 "
-                        "text-xs font-semibold text-[#B42318] hover:bg-red-100 cursor-pointer"
+                        "inline-flex items-center rounded-full border border-red-200 "
+                        "bg-[#FEF3F2] px-3 py-1 text-xs font-semibold text-[#B42318] "
+                        "hover:bg-red-100 disabled:opacity-60 cursor-pointer"
                     ),
                 ),
                 class_name="flex items-center gap-1.5",
@@ -662,12 +677,19 @@ def _panel_relaciones() -> rx.Component:
             ),
             rx.el.div(
                 rx.el.button(
-                    "Agregar relación",
+                    contenido_boton_carga(
+                        DocumentosState.accion_en_curso == "rel_crear",
+                        "Agregar relación",
+                        "Agregando...",
+                        size=14,
+                    ),
                     type="button",
                     on_click=DocumentosState.crear_relacion,
+                    disabled=DocumentosState.accion_en_curso != "",
                     class_name=(
-                        "min-h-10 rounded-full bg-[#00293F] px-5 py-2 text-xs "
-                        "font-semibold text-white hover:bg-[#003A59] cursor-pointer"
+                        "inline-flex min-h-10 items-center rounded-full bg-[#00293F] "
+                        "px-5 py-2 text-xs font-semibold text-white hover:bg-[#003A59] "
+                        "disabled:opacity-60 cursor-pointer"
                     ),
                 ),
                 class_name="mt-3 flex justify-end",
@@ -679,87 +701,117 @@ def _panel_relaciones() -> rx.Component:
 
 
 def _barra_acciones() -> rx.Component:
+    ocupado = DocumentosState.accion_en_curso != ""
     return rx.el.section(
         rx.el.div(
             rx.el.button(
-                rx.cond(
-                    DocumentosState.guardando,
-                    rx.el.span("Guardando..."),
-                    rx.el.span("Guardar cambios"),
+                contenido_boton_carga(
+                    DocumentosState.accion_en_curso == "guardar",
+                    "Guardar cambios",
+                    "Guardando...",
+                    size=15,
                 ),
                 type="button",
                 on_click=DocumentosState.guardar_cambios,
-                disabled=DocumentosState.guardando,
+                disabled=ocupado,
                 class_name=(
-                    "min-h-11 rounded-full bg-[#FF7D05] px-5 py-2 text-sm "
-                    "font-bold text-[#00293F] shadow-sm hover:bg-[#e86f00] "
+                    "inline-flex min-h-11 items-center rounded-full bg-[#FF7D05] "
+                    "px-5 py-2 text-sm font-bold text-[#00293F] shadow-sm "
+                    "hover:bg-[#e86f00] disabled:opacity-60 cursor-pointer"
+                ),
+            ),
+            rx.el.button(
+                contenido_boton_carga(
+                    DocumentosState.accion_en_curso == "aprobar",
+                    "Aprobar",
+                    "Aprobando...",
+                    size=15,
+                ),
+                type="button",
+                on_click=DocumentosState.aprobar_registro,
+                disabled=ocupado,
+                class_name=(
+                    "inline-flex min-h-11 items-center rounded-full bg-emerald-600 "
+                    "px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-700 "
                     "disabled:opacity-60 cursor-pointer"
                 ),
             ),
             rx.el.button(
-                "Aprobar",
-                type="button",
-                on_click=DocumentosState.aprobar_registro,
-                class_name=(
-                    "min-h-11 rounded-full bg-emerald-600 px-5 py-2 text-sm "
-                    "font-semibold text-white hover:bg-emerald-700 cursor-pointer"
+                contenido_boton_carga(
+                    DocumentosState.accion_en_curso == "rechazar",
+                    "Rechazar",
+                    "Rechazando...",
+                    size=15,
                 ),
-            ),
-            rx.el.button(
-                "Rechazar",
                 type="button",
                 on_click=DocumentosState.rechazar_registro,
+                disabled=ocupado,
                 class_name=(
-                    "min-h-11 rounded-full border border-red-300 bg-[#FEF3F2] "
-                    "px-4 py-2 text-sm font-semibold text-[#B42318] "
-                    "hover:bg-red-100 cursor-pointer"
+                    "inline-flex min-h-11 items-center rounded-full border border-red-300 "
+                    "bg-[#FEF3F2] px-4 py-2 text-sm font-semibold text-[#B42318] "
+                    "hover:bg-red-100 disabled:opacity-60 cursor-pointer"
                 ),
             ),
             rx.el.button(
-                "Devolver a revisión",
+                contenido_boton_carga(
+                    DocumentosState.accion_en_curso == "devolver",
+                    "Devolver a revisión",
+                    "Devolviendo...",
+                    size=15,
+                ),
                 type="button",
                 on_click=DocumentosState.devolver_a_revision,
+                disabled=ocupado,
                 class_name=(
-                    "min-h-11 rounded-full border border-slate-300 bg-white "
-                    "px-4 py-2 text-sm font-semibold text-[#00293F] "
-                    "hover:bg-slate-50 cursor-pointer"
+                    "inline-flex min-h-11 items-center rounded-full border border-slate-300 "
+                    "bg-white px-4 py-2 text-sm font-semibold text-[#00293F] "
+                    "hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
                 ),
             ),
             class_name="flex flex-wrap items-center gap-2.5",
         ),
         rx.el.div(
             rx.el.button(
-                rx.cond(
-                    DocumentosState.edit_producto_final,
-                    rx.el.span("Producto final: Sí"),
-                    rx.el.span("Producto final: No"),
+                contenido_boton_carga(
+                    DocumentosState.accion_en_curso == "producto_final",
+                    rx.cond(
+                        DocumentosState.edit_producto_final,
+                        "Producto final: Sí",
+                        "Producto final: No",
+                    ),
+                    "Actualizando...",
+                    size=14,
                 ),
                 type="button",
                 on_click=DocumentosState.toggle_producto_final,
+                disabled=ocupado,
                 class_name=rx.cond(
                     DocumentosState.edit_producto_final,
                     (
-                        "min-h-11 rounded-full border border-[#FF7D05]/50 "
-                        "bg-[#FFF4E8] px-4 py-2 text-xs font-bold text-[#7A3500] cursor-pointer"
+                        "inline-flex min-h-11 items-center rounded-full border "
+                        "border-[#FF7D05]/50 bg-[#FFF4E8] px-4 py-2 text-xs font-bold "
+                        "text-[#7A3500] disabled:opacity-60 cursor-pointer"
                     ),
                     (
-                        "min-h-11 rounded-full border border-slate-300 bg-white "
-                        "px-4 py-2 text-xs font-semibold text-slate-700 cursor-pointer"
+                        "inline-flex min-h-11 items-center rounded-full border "
+                        "border-slate-300 bg-white px-4 py-2 text-xs font-semibold "
+                        "text-slate-700 disabled:opacity-60 cursor-pointer"
                     ),
                 ),
             ),
             rx.el.button(
-                rx.cond(
-                    DocumentosState.reanalizando,
-                    rx.el.span("Re-analizando con IA..."),
-                    rx.el.span("Re-analizar con IA"),
+                contenido_boton_carga(
+                    DocumentosState.accion_en_curso == "reanalizar",
+                    "Re-analizar con IA",
+                    "Re-analizando...",
+                    size=14,
                 ),
                 type="button",
                 on_click=DocumentosState.reanalizar_con_ia,
-                disabled=DocumentosState.reanalizando,
+                disabled=ocupado,
                 class_name=(
-                    "min-h-11 rounded-full bg-[#00293F] px-4 py-2 text-xs "
-                    "font-semibold text-white hover:bg-[#003A59] "
+                    "inline-flex min-h-11 items-center rounded-full bg-[#00293F] "
+                    "px-4 py-2 text-xs font-semibold text-white hover:bg-[#003A59] "
                     "disabled:opacity-60 cursor-pointer"
                 ),
             ),
@@ -781,16 +833,6 @@ def pagina_detalle() -> rx.Component:
             rx.el.p(DocumentosState.error_detalle, class_name="text-sm text-[#B42318]"),
             class_name="rounded-2xl border border-red-300 bg-[#FEF3F2] p-4",
             custom_attrs={"role": "alert"},
-        ),
-        rx.fragment(),
-    )
-
-    alerta_ok = rx.cond(
-        DocumentosState.mensaje_exito != "",
-        rx.el.div(
-            rx.el.p(DocumentosState.mensaje_exito, class_name="text-sm text-emerald-800"),
-            class_name="rounded-2xl border border-emerald-200 bg-emerald-50 p-4",
-            custom_attrs={"role": "status"},
         ),
         rx.fragment(),
     )
@@ -831,7 +873,6 @@ def pagina_detalle() -> rx.Component:
     contenido = rx.el.div(
         encabezado,
         alerta_error,
-        alerta_ok,
         _banner_relevancia_ninguna(),
         _panel_advertencias(),
         _formulario_principal(),
