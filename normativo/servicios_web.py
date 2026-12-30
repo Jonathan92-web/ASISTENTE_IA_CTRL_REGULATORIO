@@ -1130,6 +1130,16 @@ def _sanitizar_nombre_archivo(nombre: str) -> str:
     return seguro or "documento"
 
 
+def _formatear_radicado_pl(pl: dict[str, Any]) -> str:
+    cam = str(pl.get("numero_camara") or "").strip()
+    sen = str(pl.get("numero_senado") or "").strip()
+    cam_ok = cam if cam and cam.upper() != "N/A" else ""
+    sen_ok = sen if sen and sen.upper() != "N/A" else ""
+    if cam_ok and sen_ok:
+        return f"Cám. {cam_ok} / Sen. {sen_ok}"
+    return cam_ok or sen_ok or "N/A"
+
+
 def _generar_iniciales(nombre: str) -> str:
     partes = [p for p in str(nombre or "").strip().split() if p]
     if not partes:
@@ -1185,7 +1195,9 @@ def obtener_datos_trazabilidad(
     )
     resp_pls = (
         sb_user.table("proyectos_ley")
-        .select("id, titulo, numero, estado_revision")
+        .select(
+            "id, titulo_boletin, tema, objeto, numero_camara, numero_senado, estado_revision"
+        )
         .execute()
     )
     resp_pend = sb_user.table("v_trazabilidad_pendientes").select("*").execute()
@@ -1225,8 +1237,14 @@ def obtener_datos_trazabilidad(
             origen_estado = str(doc.get("estado") or "").lower()
         else:
             pl = pls_mapa.get(origen_pl_id or "", {})
-            origen_titulo = str(pl.get("titulo") or origen_pl_id or "")
-            origen_numero = str(pl.get("numero") or "N/A")
+            origen_titulo = str(
+                pl.get("titulo_boletin")
+                or pl.get("tema")
+                or pl.get("objeto")
+                or origen_pl_id
+                or ""
+            )
+            origen_numero = _formatear_radicado_pl(pl)
             origen_entidad = "cr"
             origen_tipo_documento = "proyecto_ley"
             origen_estado = str(pl.get("estado_revision") or "").lower()
@@ -2070,6 +2088,23 @@ def listar_fuentes_admin(
     return [dict(f) for f in (resp.data or [])]
 
 
+_CAMPOS_FUENTE_ADMIN: frozenset[str] = frozenset(
+    {
+        "entidad",
+        "nombre",
+        "url",
+        "urls_adicionales",
+        "grupo",
+        "tipo_documento_default",
+        "tecnologia",
+        "requiere_actions",
+        "dificultad",
+        "activa",
+        "notas",
+    }
+)
+
+
 def crear_fuente(
     sb_user: Any,
     datos: dict[str, Any],
@@ -2078,9 +2113,22 @@ def crear_fuente(
 ) -> dict[str, Any]:
     """Crea una nueva fuente de ingesta (solo admin)."""
     _verificar_es_admin(sb_user, solicitante_id)
-    payload = dict(datos or {})
+    crudo = dict(datos or {})
+    if "entidad_emisora" in crudo and "entidad" not in crudo:
+        crudo["entidad"] = crudo.pop("entidad_emisora")
+    payload: dict[str, Any] = {
+        k: v for k, v in crudo.items() if k in _CAMPOS_FUENTE_ADMIN
+    }
     if not str(payload.get("nombre") or "").strip():
         raise ValueError("El nombre de la fuente es obligatorio.")
+    if not str(payload.get("entidad") or "").strip():
+        raise ValueError("La entidad de la fuente es obligatoria.")
+    url_limpia = limpiar_url(payload.get("url"))
+    if not url_limpia:
+        raise ValueError("La URL de la fuente es obligatoria.")
+    payload["url"] = url_limpia
+    if not str(payload.get("tecnologia") or "").strip():
+        raise ValueError("La tecnología de la fuente es obligatoria.")
     payload.setdefault("activa", True)
     resp = sb_user.table("fuentes").insert(payload).execute()
     return dict(resp.data[0]) if resp.data else payload

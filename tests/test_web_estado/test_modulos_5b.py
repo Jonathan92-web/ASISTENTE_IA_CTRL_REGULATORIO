@@ -137,6 +137,10 @@ class _TablaFake:
         self._operacion = "upsert"
         self._payload = payload
         self._on_conflict = on_conflict
+        if self._validar:
+            lote_val = payload if isinstance(payload, list) else [payload]
+            for item_val in lote_val:
+                esquema_sql.validar_columnas(self._nombre, list(item_val))
         return self
 
     def update(self, payload: dict[str, Any]) -> _TablaFake:
@@ -281,7 +285,7 @@ class _SupabaseFake:
         self,
         tablas: dict[str, list[dict[str, Any]]] | None = None,
         *,
-        validar_esquema: bool = False,
+        validar_esquema: bool = True,
     ) -> None:
         self._validar_esquema = validar_esquema
         self.tablas: dict[str, list[dict[str, Any]]] = {
@@ -863,7 +867,9 @@ def test_funciones_admin_rechazan_roles_no_admin(rol_no_admin: str) -> None:
                 {
                     "id": "f-1",
                     "nombre": "CREG",
-                    "entidad_emisora": "creg",
+                    "entidad": "CREG",
+                    "url": "https://creg.gov.co",
+                    "tecnologia": "api",
                     "activa": True,
                 }
             ],
@@ -922,7 +928,9 @@ def test_funciones_admin_permiten_gestion_completa_a_admin() -> None:
                 {
                     "id": "f-1",
                     "nombre": "CREG",
-                    "entidad_emisora": "creg",
+                    "entidad": "CREG",
+                    "url": "https://creg.gov.co",
+                    "tecnologia": "api",
                     "activa": True,
                 }
             ],
@@ -957,8 +965,9 @@ def test_funciones_admin_permiten_gestion_completa_a_admin() -> None:
         sb,
         {
             "nombre": "UPME Convocatorias",
-            "entidad_emisora": "upme",
+            "entidad": "UPME",
             "url": "https://upme.gov.co",
+            "tecnologia": "js",
             "requiere_actions": True,
         },
         solicitante_id="usr-admin",

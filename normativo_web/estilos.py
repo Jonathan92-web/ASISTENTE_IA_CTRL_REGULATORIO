@@ -144,7 +144,7 @@ ETIQUETAS_PESTANA_FLUJO: dict[str, str] = {
     "energia": "Energía",
     "gas": "Gas",
     "proyectos": "Proyectos",
-    "actos_particulares": "Actos Administrativos Particular",
+    "actos_particulares": "Actos Adm. Particulares",
 }
 
 ETIQUETAS_RELEVANCIA: dict[str, str] = {

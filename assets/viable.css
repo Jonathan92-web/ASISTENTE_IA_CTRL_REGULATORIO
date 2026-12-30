@@ -73,6 +73,33 @@ body {
   outline-offset: 2px;
 }
 
+/* Contraste seguro en listas desplegables nativas (claras y sobre Hero oscuro) */
+select {
+  color-scheme: light;
+}
+
+select option,
+select optgroup {
+  background-color: #FFFFFF;
+  color: #00293F;
+}
+
+.viable-select-dark {
+  color-scheme: dark;
+  background-color: rgba(255, 255, 255, 0.1);
+  color: #FFFFFF;
+}
+
+.viable-select-dark:hover {
+  background-color: rgba(255, 255, 255, 0.16);
+}
+
+.viable-select-dark option,
+.viable-select-dark optgroup {
+  background-color: #00293F;
+  color: #FFFFFF;
+}
+
 /* Skip link accesible para teclado y lectores de pantalla */
 .skip-link {
   position: absolute;

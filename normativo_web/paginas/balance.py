@@ -85,8 +85,8 @@ def _hero_banner() -> rx.Component:
                         value=BalanceState.anio_seleccionado.to(str),  # type: ignore[attr-defined]
                         on_change=BalanceState.cambiar_anio,
                         class_name=(
-                            "mt-1 min-h-11 rounded-xl border border-white/25 "
-                            "bg-white/10 px-3.5 text-sm font-mono text-white "
+                            "viable-select-dark mt-1 min-h-11 rounded-xl border border-white/25 "
+                            "bg-white/10 px-3.5 text-sm font-mono text-white cursor-pointer "
                             "focus:border-[#FF7D05] focus:outline-none"
                         ),
                     ),
@@ -113,8 +113,8 @@ def _hero_banner() -> rx.Component:
                         ),
                         on_change=BalanceState.cambiar_macrosector,
                         class_name=(
-                            "mt-1 min-h-11 rounded-xl border border-white/25 "
-                            "bg-white/10 px-3.5 text-sm text-white "
+                            "viable-select-dark mt-1 min-h-11 rounded-xl border border-white/25 "
+                            "bg-white/10 px-3.5 text-sm text-white cursor-pointer "
                             "focus:border-[#FF7D05] focus:outline-none"
                         ),
                     ),

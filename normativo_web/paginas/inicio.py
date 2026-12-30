@@ -76,8 +76,8 @@ def _hero_banner() -> rx.Component:
                         value=InicioState.corte_mes,
                         on_change=InicioState.cambiar_corte_mes,
                         class_name=(
-                            "mt-1 min-h-11 rounded-xl border border-white/25 "
-                            "bg-white/10 px-3.5 text-sm font-mono text-white "
+                            "viable-select-dark mt-1 min-h-11 rounded-xl border border-white/25 "
+                            "bg-white/10 px-3.5 text-sm font-mono text-white cursor-pointer "
                             "focus:border-[#FF7D05] focus:outline-none"
                         ),
                     ),

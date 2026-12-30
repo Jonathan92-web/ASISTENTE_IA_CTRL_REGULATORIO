@@ -307,6 +307,32 @@ class ResultadoAnalisis(BaseModel):
 class ResultadoRedaccion(BaseModel):
     """Salida estructurada de la etapa de redacción editorial."""
 
-    titulo_boletin: str
-    texto_redaccion: str
+    titulo_sugerido: str
+    parrafos: list[str] = Field(min_length=1)
     que_implica: str | None = None
+
+    @field_validator("titulo_sugerido")
+    @classmethod
+    def _titulo_no_vacio(cls, v: str) -> str:
+        return _validar_no_vacio(v, "titulo_sugerido")
+
+    @field_validator("parrafos")
+    @classmethod
+    def _parrafos_no_vacios(cls, v: list[str]) -> list[str]:
+        limpios = [p.strip() for p in v if isinstance(p, str) and p.strip()]
+        if not limpios:
+            raise ValueError("El campo 'parrafos' debe contener al menos un párrafo no vacío.")
+        return limpios
+
+    @field_validator("que_implica")
+    @classmethod
+    def _normalizar_que_implica(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        limpio = v.strip()
+        return limpio or None
+
+    @property
+    def texto_redaccion(self) -> str:
+        """Concatena los párrafos redactados separados por doble salto de línea."""
+        return "\n\n".join(self.parrafos)

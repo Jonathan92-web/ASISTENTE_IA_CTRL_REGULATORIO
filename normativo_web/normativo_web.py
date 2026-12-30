@@ -6,8 +6,10 @@ import reflex as rx
 
 from normativo_web.estado.admin import AdminState
 from normativo_web.estado.balance import BalanceState
+from normativo_web.estado.boletines import BoletinesState
 from normativo_web.estado.descartados import DescartadosState
 from normativo_web.estado.documentos import DocumentosState
+from normativo_web.estado.exportar import ExportarState
 from normativo_web.estado.fuentes import FuentesState
 from normativo_web.estado.inicio import InicioState
 from normativo_web.estado.proyectos_ley import ProyectosLeyState
@@ -16,6 +18,7 @@ from normativo_web.estado.trazabilidad import TrazabilidadState
 from normativo_web.estilos import GOOGLE_FONTS_URL
 from normativo_web.paginas.admin import pagina_admin
 from normativo_web.paginas.balance import pagina_balance
+from normativo_web.paginas.boletines import pagina_boletines
 from normativo_web.paginas.cargar import pagina_cargar
 from normativo_web.paginas.descartados import pagina_descartados
 from normativo_web.paginas.detalle import pagina_detalle
@@ -26,10 +29,10 @@ from normativo_web.paginas.documentos import (
     pagina_inventario,
     pagina_proyectos,
 )
+from normativo_web.paginas.exportar import pagina_exportar
 from normativo_web.paginas.fuentes import pagina_fuentes
 from normativo_web.paginas.inicio import pagina_inicio
 from normativo_web.paginas.login import pagina_login
-from normativo_web.paginas.placeholder import pagina_placeholder
 from normativo_web.paginas.proyectos_ley import pagina_proyectos_ley
 from normativo_web.paginas.trazabilidad import pagina_trazabilidad
 
@@ -90,7 +93,6 @@ app.add_page(
     on_load=DocumentosState.cargar_detalle,
 )
 
-# Rutas placeholder (Paso 5B)
 app.add_page(
     pagina_proyectos_ley,
     route="/proyectos-ley",
@@ -128,14 +130,16 @@ app.add_page(
     on_load=FuentesState.cargar_fuentes,
 )
 app.add_page(
-    lambda: pagina_placeholder(
-        "Exportar productos",
-        "Generación de Excel operativo y borradores Word de boletín e informes.",
-        pagina_activa="exportar",
-    ),
+    pagina_exportar,
     route="/exportar",
-    title="Exportar · Control Normativo",
-    on_load=SesionState.verificar_sesion,
+    title="Exportar Excel · Control Normativo",
+    on_load=ExportarState.cargar_exportar,
+)
+app.add_page(
+    pagina_boletines,
+    route="/boletines",
+    title="Boletines y Productos · Control Normativo",
+    on_load=BoletinesState.cargar_boletines,
 )
 app.add_page(
     pagina_admin,

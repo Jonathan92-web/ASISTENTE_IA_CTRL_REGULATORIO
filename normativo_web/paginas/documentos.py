@@ -27,7 +27,7 @@ _PESTANAS_BANDEJA: list[tuple[str, str]] = [
     ("energia", "Energía"),
     ("gas", "Gas"),
     ("proyectos_bandeja", "Proyectos"),
-    ("actos_particulares", "Actos Administrativos Particular"),
+    ("actos_particulares", "Actos Adm. Particulares"),
 ]
 
 

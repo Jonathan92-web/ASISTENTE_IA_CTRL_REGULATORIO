@@ -388,7 +388,7 @@ Restricción en `boletin_items`: `CHECK ((documento_id IS NOT NULL) <> (proyecto
 | Energía | `registros` donde `pestana_destino = 'energia'` |
 | Gas | `registros` donde `pestana_destino = 'gas'` (incluye gas, GLP, petróleo, combustibles líquidos y biocombustibles) |
 | Proyectos | `registros` donde `pestana_destino = 'proyectos'` |
-| Actos Administrativos Particular | `registros` donde `pestana_destino = 'actos_particulares'` |
+| Actos Adm. Particulares | `registros` donde `pestana_destino = 'actos_particulares'` |
 | Proyectos de Ley | tabla `proyectos_ley` donde `vigente = true` |
 | **Consulta — Inventario normativo** | `registros` aprobados donde `tipo_documento = 'definitivo'` y `acto_particular = false` |
 | **Consulta — Proyectos regulatorios** | `registros` aprobados donde `tipo_documento = 'proyecto'` |
@@ -456,7 +456,7 @@ En `proyectos_ley`, `estado_revision` sigue las transiciones `pendiente_revision
 
 El .xlsx se **construye desde cero** con siete hojas: seis de datos y la hoja de listas `Hoja5`, regenerada desde los enums, con validaciones de lista en cada columna. No se abre y re-guarda el archivo de la firma con `openpyxl`, porque eso elimina sus listas desplegables (extensión x14).
 
-**Hojas de flujo** (Todos, Energía, Gas, Proyectos, Actos Administrativos Particular):
+**Hojas de flujo** (Todos, Energía, Gas, Proyectos, Actos Adm. Particulares):
 
 | Columna del Excel | Origen en `registros` |
 |---|---|
@@ -476,7 +476,7 @@ El .xlsx se **construye desde cero** con siete hojas: seis de datos y la hoja de
 
 **Proyectos de Ley:** Servicio, Actividad, Tema, Nro. Cámara, Nro. Senado, Fecha de última actualización en el CR, Tipo, Objeto, Highlights, Estado, Efectos, Ubicación; con filas combinadas de grupo (`grupo_tematico`) entre los bloques. Incluye todos los proyectos vigentes con `estado_revision = 'aprobado'`, no solo los del mes.
 
-**Formato observado:** encabezados en negrita, primera fila fija, Objeto, Highlights y Ubicación como columnas anchas (en Gas: 36, 66 y 38 caracteres), y una fila por registro. `persona_a_cargo` y `accion_equipo` no se exportan mientras el Excel no tenga esas columnas (C15, C18). El nombre de la hoja "Actos Administrativos Particular" se genera sin errata (salvo instrucción distinta en C19).
+**Formato observado:** encabezados en negrita, primera fila fija, Objeto, Highlights y Ubicación como columnas anchas (en Gas: 36, 66 y 38 caracteres), y una fila por registro. `persona_a_cargo` y `accion_equipo` no se exportan mientras el Excel no tenga esas columnas (C15, C18). El nombre de la hoja `"Actos Adm. Particulares"` (23 caracteres) respeta el límite de 31 caracteres de Microsoft Excel (C19).
 
 ## 10. Registro de cambios
 

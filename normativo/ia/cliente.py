@@ -192,7 +192,7 @@ def persistir_analisis_ia(
     elif etapa == EtapaIA.redaccion and isinstance(resultado, ResultadoRedaccion):
         payload.update(
             {
-                "titulo_boletin": resultado.titulo_boletin,
+                "titulo_boletin": resultado.titulo_sugerido,
                 "texto_redaccion": resultado.texto_redaccion,
                 "que_implica": resultado.que_implica,
             }

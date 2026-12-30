@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     supabase_url: str = ""
     supabase_anon_key: SecretStr | None = None
     supabase_service_role_key: SecretStr | None = None
+    app_base_url: str = "http://localhost:3000"
 
     def obtener_modelo_por_rol(self, rol: str) -> str:
         """Devuelve el identificador de modelo configurado para el rol dado."""

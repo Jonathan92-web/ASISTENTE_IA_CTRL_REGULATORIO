@@ -832,3 +832,78 @@ async def test_documentos_state_guardar_y_aprobar_emiten_loading_y_toast() -> No
     assert isinstance(eventos_aprobar[1], EventSpec)
     assert estado.accion_en_curso == ""
     assert estado.mensaje_exito == "Registro aprobado."
+
+
+def test_listas_desplegables_tienen_contraste_seguro() -> None:
+    import ast
+    from pathlib import Path
+
+    css_path = Path("assets/viable.css")
+    css = css_path.read_text(encoding="utf-8")
+
+    # Reglas globales de contraste para desplegables claros y oscuros
+    assert "select option" in css
+    assert "background-color: #FFFFFF;" in css
+    assert "color: #00293F;" in css
+    assert ".viable-select-dark" in css
+    assert "color-scheme: dark;" in css
+    assert ".viable-select-dark option" in css
+    assert "background-color: #00293F;" in css
+    assert "color: #FFFFFF;" in css
+
+    def _extraer_texto_expr(nodo: ast.AST, env: dict[str, str]) -> str:
+        if isinstance(nodo, ast.Constant) and isinstance(nodo.value, str):
+            return nodo.value
+        if isinstance(nodo, ast.Name):
+            return env.get(nodo.id, "")
+        if isinstance(nodo, ast.BinOp) and isinstance(nodo.op, ast.Add):
+            return _extraer_texto_expr(nodo.left, env) + " " + _extraer_texto_expr(nodo.right, env)
+        if isinstance(nodo, ast.JoinedStr):
+            partes: list[str] = []
+            for v in nodo.values:
+                if isinstance(v, ast.Constant) and isinstance(v.value, str):
+                    partes.append(v.value)
+            return " ".join(partes)
+        return ""
+
+    selects_encontrados = 0
+    for py_path in sorted(Path("normativo_web").rglob("*.py")):
+        tree = ast.parse(py_path.read_text(encoding="utf-8"), filename=str(py_path))
+        env: dict[str, str] = {}
+        for nodo in ast.walk(tree):
+            if isinstance(nodo, ast.Assign) and len(nodo.targets) == 1:
+                target = nodo.targets[0]
+                if isinstance(target, ast.Name) and isinstance(nodo.value, ast.Constant):
+                    if isinstance(nodo.value.value, str):
+                        env[target.id] = nodo.value.value
+
+        for nodo in ast.walk(tree):
+            if not isinstance(nodo, ast.Call):
+                continue
+            func = nodo.func
+            es_select = (
+                isinstance(func, ast.Attribute)
+                and func.attr == "select"
+                and isinstance(func.value, ast.Attribute)
+                and func.value.attr == "el"
+            )
+            if not es_select:
+                continue
+
+            selects_encontrados += 1
+            cls_kw = next((kw for kw in nodo.keywords if kw.arg == "class_name"), None)
+            assert cls_kw is not None, (
+                f"rx.el.select sin class_name explícito en {py_path}:{nodo.lineno}"
+            )
+            class_name = _extraer_texto_expr(cls_kw.value, env)
+            if "text-white" in class_name:
+                assert "viable-select-dark" in class_name, (
+                    f"rx.el.select con text-white sin viable-select-dark en "
+                    f"{py_path}:{nodo.lineno}"
+                )
+            else:
+                assert "viable-input" in class_name, (
+                    f"rx.el.select claro sin viable-input en {py_path}:{nodo.lineno}"
+                )
+
+    assert selects_encontrados >= 29

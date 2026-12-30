@@ -59,7 +59,7 @@ Como analista quiero que la IA descarte lo que el procedimiento manda no registr
 **Escenarios**
 1. *Dado* un acto que ordena giros, pagos o abonos de dinero, *cuando* se hace el triage, *entonces* queda `descartado` con categoría `giro_pago` y un motivo en texto.
 2. *Dado* un acto sobre asuntos administrativos de la entidad (nombramientos, asuntos laborales), *entonces* queda `descartado` con la categoría `administrativo_entidad`.
-2b. *Dado* un acto que resuelve la solicitud de una empresa en particular (p. ej. aprobar el mercado relevante de distribución de gas de un municipio), *entonces* NO se descarta: se marca `acto_particular = true` y pasa a revisión en la pestaña Actos Administrativos Particular, porque la firma los registra allí aunque la guía diga no registrarlos en las pestañas generales (C16).
+2b. *Dado* un acto que resuelve la solicitud de una empresa en particular (p. ej. aprobar el mercado relevante de distribución de gas de un municipio), *entonces* NO se descarta: se marca `acto_particular = true` y pasa a revisión en la pestaña Actos Adm. Particulares, porque la firma los registra allí aunque la guía diga no registrarlos en las pestañas generales (C16).
 3. *Dado* un documento meramente informativo sin relevancia (p. ej. una ventana de mantenimiento o un indicador periódico del Gestor del Mercado), *entonces* queda `descartado` como `informativo`.
 3b. *Dado* un documento fuera del alcance sectorial (p. ej. regalías de minerales, distritos mineros o asuntos ambientales sin relación con energía), *entonces* queda `descartado` como `fuera_de_alcance`.
 4. *Dado* un documento donde la IA no está segura, *entonces* NO se descarta: pasa a revisión humana como `dudoso`.
@@ -86,7 +86,7 @@ Como analista quiero revisar, corregir y aprobar cada registro en una pantalla, 
 2. *Cuando* apruebo, *entonces* el registro queda `aprobado` y mis iniciales quedan como "Persona a cargo".
 3. *Cuando* edito un campo, *entonces* el sistema conserva el valor original de la IA y el valor final, y recalcula en vivo `alerta_desfase_fechas`, limpieza de URL y advertencias de calidad.
 4. *Cuando* marco un registro como producto final, *entonces* aparece como candidato para boletines, notas o artículos.
-5. Puedo navegar los registros en **módulos ejecutivos de consulta** (Inicio con KPIs, 13 energéticos agrupados en 4 bloques y pulso diario; Inventario normativo; Proyectos regulatorios; Proyectos de ley en Kanban/tabla; Actos particulares; Trazabilidad) y también filtrarlos por las pestañas del Excel (**Todos, Energía, Gas, Proyectos, Actos Administrativos Particular, Proyectos de Ley**). Al abrir la ficha lateral de un registro y cerrarla (o pasar al anterior/siguiente), los filtros activos se conservan.
+5. Puedo navegar los registros en **módulos ejecutivos de consulta** (Inicio con KPIs, 13 energéticos agrupados en 4 bloques y pulso diario; Inventario normativo; Proyectos regulatorios; Proyectos de ley en Kanban/tabla; Actos particulares; Trazabilidad) y también filtrarlos por las pestañas del Excel (**Todos, Energía, Gas, Proyectos, Actos Adm. Particulares, Proyectos de Ley**). Al abrir la ficha lateral de un registro y cerrarla (o pasar al anterior/siguiente), los filtros activos se conservan.
 6. Antes de aprobar, el sistema me advierte de duplicados, de un número que no coincide con el de la URL o el título, y de campos vacíos.
 7. *Dado* un documento no aprobado, *cuando* solicito "Re-analizar con IA", *entonces* el sistema genera una nueva versión inmutable en `analisis_ia` y actualiza la propuesta en revisión sin sobrescribir registros ya aprobados.
 8. (P3) Puedo dejar comentarios en un registro mencionando a una persona, y el director o directora puede responder y resolverlos.
@@ -266,7 +266,7 @@ En el Excel actual y el corte de diciembre 2026 la lista de Actividad incluye: P
 **Relevancia:** interés del equipo pero no del público (`equipo`); del equipo y del público (`equipo_publico`); de ninguno (`ninguna`). Los dos primeros se registran; el tercero pasa igual a revisión humana con aviso (US3.8).
 
 **Reglas**
-- **BR-001** No se registran: actos que ordenan giros, pagos o abonos (subsidios, regalías, contribuciones u otros); actos que deciden asuntos administrativos internos de las entidades; documentos meramente informativos o recurrentes sin efecto regulatorio (ventanas de mantenimiento e indicadores periódicos del Gestor del Mercado, confirmación periódica del estado del sistema o precios de referencia de la CREG); y documentos fuera del alcance sectorial (p. ej. minería o asuntos ambientales sin relación con energía). Los actos que resuelven la solicitud de una empresa en particular que interesan al sector (p. ej. mercados relevantes de distribución de gas) NO se descartan: se marcan `acto_particular` y van a la pestaña Actos Administrativos Particular (criterio exacto en C16).
+- **BR-001** No se registran: actos que ordenan giros, pagos o abonos (subsidios, regalías, contribuciones u otros); actos que deciden asuntos administrativos internos de las entidades; documentos meramente informativos o recurrentes sin efecto regulatorio (ventanas de mantenimiento e indicadores periódicos del Gestor del Mercado, confirmación periódica del estado del sistema o precios de referencia de la CREG); y documentos fuera del alcance sectorial (p. ej. minería o asuntos ambientales sin relación con energía). Los actos que resuelven la solicitud de una empresa en particular que interesan al sector (p. ej. mercados relevantes de distribución de gas) NO se descartan: se marcan `acto_particular` y van a la pestaña Actos Adm. Particulares (criterio exacto en C16).
 - **BR-002** Un proyecto sin numeración lleva `N/A` en Número.
 - **BR-003** La fecha de publicación es la del Diario Oficial si existe; si no, la de la página web de la entidad. La fecha de emisión impresa puede diferir (frecuente en la CREG); ambas se guardan. Si la publicación cae en un mes o año posterior al de la emisión, se activa la alerta de desfase (FR-031).
 - **BR-004** Los Highlights son la columna más importante del registro: concretos, en formato de resumen ejecutivo; guía de 1 a 5 ideas (con etiqueta opcional y sub-viñetas si aportan claridad), admitiendo párrafo narrativo o más de 5 ideas en textos complejos.
@@ -292,7 +292,7 @@ En el Excel actual y el corte de diciembre 2026 la lista de Actividad incluye: P
 - Norma que modifica y deroga a la vez, o que afecta varios servicios y actividades.
 - Documento muy largo o con numerosos anexos.
 - El mismo documento disponible en varias fuentes (entidad y Diario Oficial).
-- Resoluciones de empresa particular: se enrutan a Actos Administrativos Particular (y si alguna se descartara por error, es restaurable).
+- Resoluciones de empresa particular: se enrutan a Actos Adm. Particulares (y si alguna se descartara por error, es restaurable).
 - Proyecto de ley que menciona el sector de pasada.
 - El mismo documento registrado dos veces (en octubre, la Circular CREG 363 y un proyecto del MME aparecen duplicados).
 - Número que no coincide con la URL o el título (p. ej. una resolución registrada como 40583 con enlace a la 40585).
@@ -352,7 +352,7 @@ Clasificadas en **bloqueantes de Gate 0** (requieren respuesta explícita antes 
 - **[NEEDS CLARIFICATION] C15:** "Persona a cargo": *(Default: campo interno en la app; no se exporta al Excel salvo solicitud).*
 - **[NEEDS CLARIFICATION] C17:** Proyectos de ley: *(Default: van siempre a la tabla/pestaña `proyectos_ley`; actualización automática con revisión del analista).*
 - **[NEEDS CLARIFICATION] C18:** Lista "Acción" (`Analizar`, `Seguimiento`, `Memorando Análisis`) en `Hoja5`: *(Default: campo interno opcional `accion_equipo`, no exportado al Excel).*
-- **[NEEDS CLARIFICATION] C19:** Erratas en el Excel ("Actos Adminitrativos Particular", "Pediente", "ponenete"): *(Default: corregir ortografía al generar el .xlsx desde cero).*
+- **C19 (resuelta, 2026-12-30):** Erratas en el Excel ("Actos Adminitrativos Particular", "Pediente", "ponenete"): corregir ortografía al generar el `.xlsx` desde cero y nombrar la pestaña **`Actos Adm. Particulares`** (23 caracteres, respeta el límite de 31 caracteres de Excel y evita avisos de recuperación al abrir el archivo).
 - **[NEEDS CLARIFICATION] C20:** Informes diarios/semanales del Gestor del Mercado: *(Default: NO capturar; solo boletines del Gestor).*
 - **[NEEDS CLARIFICATION] C21:** MADS: *(Default: prefiltro estricto por energía, hidrocarburos, licencias ambientales energéticas y cambio climático).*
 - **[NEEDS CLARIFICATION] C23:** UPME "Conexión" y "Resoluciones asociadas a trámites": *(Default: cubiertas por la Biblioteca Jurídica unificada).*
